@@ -31,12 +31,16 @@ import com.cleancam.pro.model.BokehStrength
 import com.cleancam.pro.model.CameraMode
 import com.cleancam.pro.model.CameraUiState
 import com.cleancam.pro.model.CapturedMediaItem
+import com.cleancam.pro.model.ColorFilterPreset
 import com.cleancam.pro.model.ColorGradingParams
 import com.cleancam.pro.model.ColorProfile
 import com.cleancam.pro.model.FlashMode
 import com.cleancam.pro.model.HardwareProbeReport
 import com.cleancam.pro.model.LensMapping
 import com.cleancam.pro.model.LensSlot
+import com.cleancam.pro.model.TimerOption
+import com.cleancam.pro.model.VideoBitrateQuality
+import com.cleancam.pro.model.VideoCodecOption
 import com.cleancam.pro.model.VideoQuality
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,10 +75,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     val probeReport: StateFlow<HardwareProbeReport?> = _probeReport.asStateFlow()
 
     private var lensMappings: Map<LensSlot, LensMapping> = emptyMap()
+    private var openedCameraId: String? = null
     private var lastBackLens: LensSlot = LensSlot.MAIN_1X
     private var cameraSurface: Surface? = null
     private var isResumed: Boolean = false
     private var recordingTimerJob: Job? = null
+    private var shutterCountdownJob: Job? = null
 
     private val videoRecorder = GlVideoRecorder(
         context = application,
@@ -96,10 +102,24 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     private val cameraController = Camera2Controller(
         context = application,
         onCameraOpened = { mapping ->
+            val supportedQualities = mapping.supportedVideoQualities.ifEmpty { listOf(VideoQuality.FHD_30) }
+            val safeQuality = if (supportedQualities.contains(_uiState.value.videoQuality)) {
+                _uiState.value.videoQuality
+            } else {
+                supportedQualities.last()
+            }
+            val mainMapping = lensMappings[LensSlot.MAIN_1X]
+            val minZ = minOf(mapping.minZoomRatio, mainMapping?.minZoomRatio ?: 1f)
+            val maxZ = maxOf(mapping.maxZoomRatio, mainMapping?.maxZoomRatio ?: 8f)
+
             _uiState.update { state ->
                 state.copy(
                     cameraReady = true,
                     currentLensMapping = mapping,
+                    minHardwareZoom = minZ,
+                    maxHardwareZoom = maxZ,
+                    supportedVideoQualities = supportedQualities,
+                    videoQuality = safeQuality,
                     evMin = mapping.aeRangeMin,
                     evMax = mapping.aeRangeMax,
                     evStep = mapping.aeStep,
@@ -127,6 +147,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             val saved = settingsRepo.settingsFlow.first()
             val color = ColorGradingParams(
                 profile = saved.colorProfile,
+                filterPreset = saved.filterPreset,
                 exposureOffset = saved.exposureOffset,
                 shadowLift = saved.shadowLift,
                 saturation = saved.saturation,
@@ -142,7 +163,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                 it.copy(
                     mode = saved.mode,
                     activeLens = saved.lens,
+                    continuousZoomRatio = saved.lens.targetZoomFallback,
                     aspectRatio = saved.aspectRatio,
+                    timerOption = saved.timerOption,
                     flashMode = saved.flashMode,
                     bokehStrength = saved.bokehStrength,
                     colorParams = color,
@@ -153,6 +176,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     saveRawDng = saved.saveRawDng,
                     saveOriginalWithBokeh = saved.saveOriginalWithBokeh,
                     videoQuality = saved.videoQuality,
+                    videoStabilizationEnabled = saved.videoStabilizationEnabled,
+                    videoCodec = saved.videoCodec,
+                    videoBitrateQuality = saved.videoBitrateQuality,
+                    videoAudioEnabled = saved.videoAudioEnabled,
                     kelvinManualEnabled = saved.kelvinManualEnabled,
                     kelvinValue = saved.kelvinValue
                 )
@@ -174,17 +201,25 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             val report = CameraHardwareProbe.probe(getApplication())
             _probeReport.value = report
             lensMappings = report.resolvedLensMappings
-            val backSlots = listOf(LensSlot.ULTRAWIDE_0_5X, LensSlot.MAIN_1X, LensSlot.TELE_3X)
-                .filter { lensMappings.containsKey(it) }
+            val backSlots = listOf(
+                LensSlot.ULTRAWIDE_0_5X,
+                LensSlot.MAIN_1X,
+                LensSlot.TELE_2_5X,
+                LensSlot.TELE_3X
+            ).filter { lensMappings.containsKey(it) }
+
             val currentSlot = _uiState.value.activeLens
             val resolvedSlot = if (lensMappings.containsKey(currentSlot)) currentSlot
             else backSlots.firstOrNull { it == LensSlot.MAIN_1X } ?: lensMappings.keys.firstOrNull() ?: LensSlot.MAIN_1X
 
+            val mainMapping = lensMappings[LensSlot.MAIN_1X]
             _uiState.update {
                 it.copy(
                     availableLenses = backSlots,
                     activeLens = resolvedSlot,
-                    currentLensMapping = lensMappings[resolvedSlot]
+                    currentLensMapping = lensMappings[resolvedSlot],
+                    minHardwareZoom = minOf(lensMappings[resolvedSlot]?.minZoomRatio ?: 1f, mainMapping?.minZoomRatio ?: 0.5f),
+                    maxHardwareZoom = maxOf(lensMappings[resolvedSlot]?.maxZoomRatio ?: 8f, mainMapping?.maxZoomRatio ?: 10f)
                 )
             }
             if (isResumed && _uiState.value.permissionGranted && cameraSurface != null) {
@@ -212,13 +247,16 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     fun onPause() {
+        shutterCountdownJob?.cancel()
+        shutterCountdownJob = null
         if (_uiState.value.isRecording) {
             stopVideoRecording()
         }
         isResumed = false
         sensorManager.unregisterListener(this)
         cameraController.closeCamera()
-        _uiState.update { it.copy(cameraReady = false) }
+        openedCameraId = null
+        _uiState.update { it.copy(cameraReady = false, countdownRemainingSec = 0) }
     }
 
     private fun openActiveCamera() {
@@ -230,6 +268,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
 
         val previewTarget = if (state.mode == CameraMode.VIDEO) mapping.videoPreviewSize else mapping.previewSize
         glRenderer.setCameraBufferSize(previewTarget)
+        openedCameraId = mapping.cameraId
         cameraController.openCamera(
             lens = mapping,
             surface = surface,
@@ -281,23 +320,90 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             showBanner("Không đổi ống kính vật lý khi đang quay")
             return
         }
-        if (!lensMappings.containsKey(slot)) {
+        val mapping = lensMappings[slot] ?: run {
             showBanner("Thiết bị không có ống kính ${slot.label}")
             return
         }
         if (slot != LensSlot.FRONT) {
             lastBackLens = slot
         }
+
+        val targetZoom = mapping.zoomRatio
+        val samePhysicalCamera = (openedCameraId == mapping.cameraId)
+
         _uiState.update {
             it.copy(
                 activeLens = slot,
-                cameraReady = false,
+                continuousZoomRatio = targetZoom,
+                currentLensMapping = mapping,
+                cameraReady = samePhysicalCamera,
                 focusPointNormalized = null,
                 focusLockedLabel = null
             )
         }
         viewModelScope.launch { settingsRepo.updateLens(slot) }
-        openActiveCamera()
+
+        if (samePhysicalCamera) {
+            cameraController.setZoomRatio(targetZoom)
+        } else {
+            openActiveCamera()
+        }
+    }
+
+    fun setContinuousZoomRatio(zoom: Float) {
+        val state = _uiState.value
+        if (state.activeLens == LensSlot.FRONT) {
+            val frontMax = state.currentLensMapping?.maxZoomRatio ?: 2.0f
+            val clamped = zoom.coerceIn(1.0f, frontMax)
+            _uiState.update { it.copy(continuousZoomRatio = clamped) }
+            cameraController.setZoomRatio(clamped)
+            return
+        }
+
+        val mainMapping = lensMappings[LensSlot.MAIN_1X] ?: state.currentLensMapping ?: return
+        val clamped = zoom.coerceIn(state.minHardwareZoom, state.maxHardwareZoom)
+
+        // Determine display slot matching zoom level
+        val displaySlot = when {
+            clamped < 0.85f && lensMappings.containsKey(LensSlot.ULTRAWIDE_0_5X) -> LensSlot.ULTRAWIDE_0_5X
+            clamped >= 2.85f && lensMappings.containsKey(LensSlot.TELE_3X) -> LensSlot.TELE_3X
+            clamped >= 2.25f && lensMappings.containsKey(LensSlot.TELE_2_5X) -> LensSlot.TELE_2_5X
+            else -> LensSlot.MAIN_1X
+        }
+
+        // If currently on a standalone camera whose zoomRange cannot cover `clamped`, seamlessly move to logical MAIN_1X
+        val currentMap = state.currentLensMapping
+        if (currentMap != null && (clamped < currentMap.minZoomRatio || clamped > currentMap.maxZoomRatio)) {
+            if (openedCameraId != mainMapping.cameraId) {
+                _uiState.update {
+                    it.copy(
+                        activeLens = displaySlot,
+                        continuousZoomRatio = clamped,
+                        currentLensMapping = mainMapping
+                    )
+                }
+                val surface = cameraSurface ?: return
+                val previewTarget = if (state.mode == CameraMode.VIDEO) mainMapping.videoPreviewSize else mainMapping.previewSize
+                glRenderer.setCameraBufferSize(previewTarget)
+                openedCameraId = mainMapping.cameraId
+                cameraController.openCamera(
+                    lens = mainMapping.copy(zoomRatio = clamped),
+                    surface = surface,
+                    mode = state.mode,
+                    videoFps = state.videoQuality.fps,
+                    enableRaw = state.saveRawDng
+                )
+                return
+            }
+        }
+
+        _uiState.update {
+            it.copy(
+                activeLens = displaySlot,
+                continuousZoomRatio = clamped
+            )
+        }
+        cameraController.setZoomRatio(clamped)
     }
 
     fun toggleFrontBack() {
@@ -322,15 +428,93 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         viewModelScope.launch { settingsRepo.updateAspectRatio(next) }
     }
 
-    fun cycleVideoQuality() {
+    fun cycleTimerOption() {
+        val values = TimerOption.entries
+        val next = values[(values.indexOf(_uiState.value.timerOption) + 1) % values.size]
+        _uiState.update { it.copy(timerOption = next) }
+        viewModelScope.launch { settingsRepo.updateTimerOption(next) }
+    }
+
+    fun toggleVideoResolution() {
         if (_uiState.value.isRecording) return
-        val values = VideoQuality.entries
-        val next = values[(values.indexOf(_uiState.value.videoQuality) + 1) % values.size]
-        _uiState.update { it.copy(videoQuality = next) }
-        viewModelScope.launch { settingsRepo.updateVideoQuality(next) }
+        val supported = _uiState.value.supportedVideoQualities
+        val cur = _uiState.value.videoQuality
+        val want4K = cur.width < 3840
+        val candidate = if (want4K) {
+            supported.firstOrNull { it.width >= 3840 && it.fps == cur.fps }
+                ?: supported.firstOrNull { it.width >= 3840 }
+        } else {
+            supported.firstOrNull { it.width < 3840 && it.fps == cur.fps }
+                ?: supported.firstOrNull { it.width < 3840 }
+        }
+        if (candidate != null && candidate != cur) {
+            setVideoQuality(candidate)
+        } else {
+            showBanner("Ống kính hiện tại không hỗ trợ độ phân giải này")
+        }
+    }
+
+    fun toggleVideoFps() {
+        if (_uiState.value.isRecording) return
+        val supported = _uiState.value.supportedVideoQualities
+        val cur = _uiState.value.videoQuality
+        val want60 = cur.fps < 60
+        val candidate = if (want60) {
+            supported.firstOrNull { it.width == cur.width && it.fps >= 60 }
+                ?: supported.firstOrNull { it.fps >= 60 }
+        } else {
+            supported.firstOrNull { it.width == cur.width && it.fps == 30 }
+                ?: supported.firstOrNull { it.fps == 30 }
+        }
+        if (candidate != null && candidate != cur) {
+            setVideoQuality(candidate)
+        } else {
+            showBanner("Ống kính hiện tại không hỗ trợ 60fps")
+        }
+    }
+
+    fun setVideoQuality(quality: VideoQuality) {
+        if (_uiState.value.isRecording) return
+        if (!_uiState.value.supportedVideoQualities.contains(quality)) {
+            showBanner("${quality.label} không được phần cứng hỗ trợ")
+            return
+        }
+        _uiState.update { it.copy(videoQuality = quality) }
+        viewModelScope.launch { settingsRepo.updateVideoQuality(quality) }
         if (_uiState.value.mode == CameraMode.VIDEO) {
             openActiveCamera()
         }
+    }
+
+    fun setVideoStabilization(enabled: Boolean) {
+        _uiState.update { it.copy(videoStabilizationEnabled = enabled) }
+        viewModelScope.launch { settingsRepo.updateVideoStabilization(enabled) }
+        pushCameraParams()
+    }
+
+    fun setVideoCodec(codec: VideoCodecOption) {
+        if (_uiState.value.isRecording) return
+        _uiState.update { it.copy(videoCodec = codec) }
+        viewModelScope.launch { settingsRepo.updateVideoCodec(codec) }
+    }
+
+    fun setVideoBitrate(bitrate: VideoBitrateQuality) {
+        if (_uiState.value.isRecording) return
+        _uiState.update { it.copy(videoBitrateQuality = bitrate) }
+        viewModelScope.launch { settingsRepo.updateVideoBitrate(bitrate) }
+    }
+
+    fun setVideoAudioEnabled(enabled: Boolean) {
+        if (_uiState.value.isRecording) return
+        _uiState.update { it.copy(videoAudioEnabled = enabled) }
+        viewModelScope.launch { settingsRepo.updateVideoAudio(enabled) }
+    }
+
+    fun setTorchEnabled(enabled: Boolean) {
+        val next = if (enabled) FlashMode.TORCH else FlashMode.OFF
+        _uiState.update { it.copy(flashMode = next) }
+        viewModelScope.launch { settingsRepo.updateFlashMode(next) }
+        pushCameraParams()
     }
 
     fun cycleFlashMode() {
@@ -350,7 +534,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             )
         }
         pushCameraParams()
-        showBanner(if (nextLocked) "Đã khóa Sáng & Cân bằng trắng (AE/WB Lock)" else "Đã mở khóa AE/WB")
+        showBanner(if (nextLocked) "Đã khóa AE / WB" else "Đã mở khóa AE / WB")
     }
 
     fun setEvIndex(ev: Int) {
@@ -394,12 +578,17 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         }
         cameraController.triggerTouchFocus(normX, normY, autoReleaseAfterMs = 0L)
         pushCameraParams()
-        showBanner("Đã khóa AE/AF tại điểm chạm")
+        showBanner("Đã khóa AE/AF")
     }
 
     fun setBokehStrength(strength: BokehStrength) {
         _uiState.update { it.copy(bokehStrength = strength) }
         viewModelScope.launch { settingsRepo.updateBokehStrength(strength) }
+    }
+
+    fun selectFilterPreset(preset: ColorFilterPreset) {
+        val updated = _uiState.value.colorParams.copy(filterPreset = preset)
+        updateColorParams(updated)
     }
 
     fun updateColorParams(params: ColorGradingParams) {
@@ -485,12 +674,34 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     fun onShutterClicked() {
         val state = _uiState.value
         if (!state.cameraReady) return
+
+        // Cancel pending timer if tapped again during countdown
+        if (state.countdownRemainingSec > 0) {
+            shutterCountdownJob?.cancel()
+            shutterCountdownJob = null
+            _uiState.update { it.copy(countdownRemainingSec = 0) }
+            return
+        }
+
         if (state.mode == CameraMode.VIDEO) {
             if (state.isRecording) stopVideoRecording() else startVideoRecording()
             return
         }
-        _uiState.update { it.copy(processingCount = it.processingCount + 1) }
-        cameraController.captureStill()
+
+        val timerSec = state.timerOption.seconds
+        if (timerSec > 0) {
+            shutterCountdownJob = viewModelScope.launch {
+                for (sec in timerSec downTo 1) {
+                    _uiState.update { it.copy(countdownRemainingSec = sec) }
+                    delay(1000)
+                }
+                _uiState.update { it.copy(countdownRemainingSec = 0, processingCount = it.processingCount + 1) }
+                cameraController.captureStill()
+            }
+        } else {
+            _uiState.update { it.copy(processingCount = it.processingCount + 1) }
+            cameraController.captureStill()
+        }
     }
 
     fun toggleVideoPauseResume() {
@@ -506,8 +717,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     }
 
     private fun startVideoRecording() {
-        val quality = _uiState.value.videoQuality
-        val encSurface = videoRecorder.start(quality) ?: return
+        val s = _uiState.value
+        val encSurface = videoRecorder.start(
+            quality = s.videoQuality,
+            codecOption = s.videoCodec,
+            bitrateQuality = s.videoBitrateQuality,
+            audioEnabled = s.videoAudioEnabled
+        ) ?: return
         glRenderer.attachVideoSurface(
             recorder = videoRecorder,
             surface = encSurface,
@@ -623,9 +839,6 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
-    /**
-     * Re-renders bokeh strength on an original photo in Quick Preview without re-shooting.
-     */
     suspend fun reapplyBokehInPreview(item: CapturedMediaItem, newStrength: BokehStrength): CapturedMediaItem? {
         val origUri = item.originalUri ?: return null
         return withContext(stillDispatcher) {
@@ -716,7 +929,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             ev = s.evIndex,
             wideAperture = s.wideApertureLock,
             kelvinManual = s.kelvinManualEnabled,
-            kelvin = s.kelvinValue
+            kelvin = s.kelvinValue,
+            zoomRatio = s.continuousZoomRatio,
+            videoStabilization = s.videoStabilizationEnabled
         )
     }
 
@@ -732,6 +947,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
 
     override fun onCleared() {
         super.onCleared()
+        shutterCountdownJob?.cancel()
         sensorManager.unregisterListener(this)
         if (_uiState.value.isRecording) {
             videoRecorder.stop()

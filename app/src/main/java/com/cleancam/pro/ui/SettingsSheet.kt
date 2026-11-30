@@ -59,7 +59,7 @@ fun SettingsSheet(
                 .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text("Cài đặt CleanCam Pro", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text("Cài đặt Hcam", fontSize = 18.sp, fontWeight = FontWeight.Bold)
 
             SettingSwitchRow(
                 title = "Khóa khẩu độ vật lý lớn nhất (f/1.4)",

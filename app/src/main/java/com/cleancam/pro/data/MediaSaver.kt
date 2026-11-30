@@ -161,7 +161,7 @@ class MediaSaver(private val context: Context) {
             exif.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
             exif.setAttribute(ExifInterface.TAG_MAKE, Build.MANUFACTURER)
             exif.setAttribute(ExifInterface.TAG_MODEL, Build.MODEL)
-            exif.setAttribute(ExifInterface.TAG_SOFTWARE, "CleanCam Pro (${metadata.modeLabel} · ${metadata.lensLabel})")
+            exif.setAttribute(ExifInterface.TAG_SOFTWARE, "Hcam (${metadata.modeLabel} · ${metadata.lensLabel})")
             exif.setAttribute(ExifInterface.TAG_DATETIME, dateStr)
             exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, dateStr)
             exif.setAttribute(ExifInterface.TAG_DATETIME_DIGITIZED, dateStr)

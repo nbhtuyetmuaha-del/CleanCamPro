@@ -12,10 +12,14 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.cleancam.pro.model.AspectRatioOption
 import com.cleancam.pro.model.BokehStrength
 import com.cleancam.pro.model.CameraMode
+import com.cleancam.pro.model.ColorFilterPreset
 import com.cleancam.pro.model.ColorGradingParams
 import com.cleancam.pro.model.ColorProfile
 import com.cleancam.pro.model.FlashMode
 import com.cleancam.pro.model.LensSlot
+import com.cleancam.pro.model.TimerOption
+import com.cleancam.pro.model.VideoBitrateQuality
+import com.cleancam.pro.model.VideoCodecOption
 import com.cleancam.pro.model.VideoQuality
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -26,9 +30,11 @@ data class PersistedSettings(
     val mode: CameraMode = CameraMode.PRODUCT,
     val lens: LensSlot = LensSlot.MAIN_1X,
     val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
+    val timerOption: TimerOption = TimerOption.OFF,
     val flashMode: FlashMode = FlashMode.OFF,
     val bokehStrength: BokehStrength = BokehStrength.MEDIUM,
     val colorProfile: ColorProfile = ColorProfile.CLEAN_NATURAL,
+    val filterPreset: ColorFilterPreset = ColorFilterPreset.ORIGINAL,
     val exposureOffset: Float = 0.0f,
     val shadowLift: Float = 0.22f,
     val saturation: Float = 0.94f,
@@ -44,6 +50,10 @@ data class PersistedSettings(
     val saveRawDng: Boolean = false,
     val saveOriginalWithBokeh: Boolean = true,
     val videoQuality: VideoQuality = VideoQuality.UHD_30,
+    val videoStabilizationEnabled: Boolean = true,
+    val videoCodec: VideoCodecOption = VideoCodecOption.H264,
+    val videoBitrateQuality: VideoBitrateQuality = VideoBitrateQuality.HIGH,
+    val videoAudioEnabled: Boolean = true,
     val kelvinManualEnabled: Boolean = false,
     val kelvinValue: Int = 5200
 )
@@ -54,9 +64,11 @@ class SettingsRepository(private val context: Context) {
         val MODE = stringPreferencesKey("mode")
         val LENS = stringPreferencesKey("lens")
         val ASPECT_RATIO = stringPreferencesKey("aspect_ratio")
+        val TIMER_OPTION = stringPreferencesKey("timer_option")
         val FLASH_MODE = stringPreferencesKey("flash_mode")
         val BOKEH_STRENGTH = stringPreferencesKey("bokeh_strength")
         val COLOR_PROFILE = stringPreferencesKey("color_profile")
+        val FILTER_PRESET = stringPreferencesKey("filter_preset")
         val EXPOSURE_OFFSET = floatPreferencesKey("exposure_offset")
         val SHADOW_LIFT = floatPreferencesKey("shadow_lift")
         val SATURATION = floatPreferencesKey("saturation")
@@ -72,6 +84,10 @@ class SettingsRepository(private val context: Context) {
         val SAVE_RAW_DNG = booleanPreferencesKey("save_raw_dng")
         val SAVE_ORIGINAL_BOKEH = booleanPreferencesKey("save_original_bokeh")
         val VIDEO_QUALITY = stringPreferencesKey("video_quality")
+        val VIDEO_STAB = booleanPreferencesKey("video_stab")
+        val VIDEO_CODEC = stringPreferencesKey("video_codec")
+        val VIDEO_BITRATE = stringPreferencesKey("video_bitrate")
+        val VIDEO_AUDIO = booleanPreferencesKey("video_audio")
         val KELVIN_MANUAL = booleanPreferencesKey("kelvin_manual")
         val KELVIN_VALUE = intPreferencesKey("kelvin_value")
     }
@@ -81,9 +97,11 @@ class SettingsRepository(private val context: Context) {
             mode = enumValueOrDefault(prefs[Keys.MODE], CameraMode.PRODUCT),
             lens = enumValueOrDefault(prefs[Keys.LENS], LensSlot.MAIN_1X),
             aspectRatio = enumValueOrDefault(prefs[Keys.ASPECT_RATIO], AspectRatioOption.RATIO_4_3),
+            timerOption = enumValueOrDefault(prefs[Keys.TIMER_OPTION], TimerOption.OFF),
             flashMode = enumValueOrDefault(prefs[Keys.FLASH_MODE], FlashMode.OFF),
             bokehStrength = enumValueOrDefault(prefs[Keys.BOKEH_STRENGTH], BokehStrength.MEDIUM),
             colorProfile = enumValueOrDefault(prefs[Keys.COLOR_PROFILE], ColorProfile.CLEAN_NATURAL),
+            filterPreset = enumValueOrDefault(prefs[Keys.FILTER_PRESET], ColorFilterPreset.ORIGINAL),
             exposureOffset = prefs[Keys.EXPOSURE_OFFSET] ?: 0.0f,
             shadowLift = prefs[Keys.SHADOW_LIFT] ?: 0.22f,
             saturation = prefs[Keys.SATURATION] ?: 0.94f,
@@ -99,6 +117,10 @@ class SettingsRepository(private val context: Context) {
             saveRawDng = prefs[Keys.SAVE_RAW_DNG] ?: false,
             saveOriginalWithBokeh = prefs[Keys.SAVE_ORIGINAL_BOKEH] ?: true,
             videoQuality = enumValueOrDefault(prefs[Keys.VIDEO_QUALITY], VideoQuality.UHD_30),
+            videoStabilizationEnabled = prefs[Keys.VIDEO_STAB] ?: true,
+            videoCodec = enumValueOrDefault(prefs[Keys.VIDEO_CODEC], VideoCodecOption.H264),
+            videoBitrateQuality = enumValueOrDefault(prefs[Keys.VIDEO_BITRATE], VideoBitrateQuality.HIGH),
+            videoAudioEnabled = prefs[Keys.VIDEO_AUDIO] ?: true,
             kelvinManualEnabled = prefs[Keys.KELVIN_MANUAL] ?: false,
             kelvinValue = prefs[Keys.KELVIN_VALUE] ?: 5200
         )
@@ -107,6 +129,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateMode(mode: CameraMode) = edit { it[Keys.MODE] = mode.name }
     suspend fun updateLens(lens: LensSlot) = edit { it[Keys.LENS] = lens.name }
     suspend fun updateAspectRatio(ratio: AspectRatioOption) = edit { it[Keys.ASPECT_RATIO] = ratio.name }
+    suspend fun updateTimerOption(timer: TimerOption) = edit { it[Keys.TIMER_OPTION] = timer.name }
     suspend fun updateFlashMode(flash: FlashMode) = edit { it[Keys.FLASH_MODE] = flash.name }
     suspend fun updateBokehStrength(strength: BokehStrength) = edit { it[Keys.BOKEH_STRENGTH] = strength.name }
     suspend fun updateWideApertureLock(enabled: Boolean) = edit { it[Keys.WIDE_APERTURE_LOCK] = enabled }
@@ -116,6 +139,10 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateSaveRawDng(enabled: Boolean) = edit { it[Keys.SAVE_RAW_DNG] = enabled }
     suspend fun updateSaveOriginalWithBokeh(enabled: Boolean) = edit { it[Keys.SAVE_ORIGINAL_BOKEH] = enabled }
     suspend fun updateVideoQuality(quality: VideoQuality) = edit { it[Keys.VIDEO_QUALITY] = quality.name }
+    suspend fun updateVideoStabilization(enabled: Boolean) = edit { it[Keys.VIDEO_STAB] = enabled }
+    suspend fun updateVideoCodec(codec: VideoCodecOption) = edit { it[Keys.VIDEO_CODEC] = codec.name }
+    suspend fun updateVideoBitrate(bitrate: VideoBitrateQuality) = edit { it[Keys.VIDEO_BITRATE] = bitrate.name }
+    suspend fun updateVideoAudio(enabled: Boolean) = edit { it[Keys.VIDEO_AUDIO] = enabled }
     suspend fun updateKelvin(manual: Boolean, kelvin: Int) = edit {
         it[Keys.KELVIN_MANUAL] = manual
         it[Keys.KELVIN_VALUE] = kelvin
@@ -123,6 +150,7 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun updateColorParams(params: ColorGradingParams) = edit {
         it[Keys.COLOR_PROFILE] = params.profile.name
+        it[Keys.FILTER_PRESET] = params.filterPreset.name
         it[Keys.EXPOSURE_OFFSET] = params.exposureOffset
         it[Keys.SHADOW_LIFT] = params.shadowLift
         it[Keys.SATURATION] = params.saturation

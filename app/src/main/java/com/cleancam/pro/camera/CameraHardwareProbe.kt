@@ -12,6 +12,7 @@ import com.cleancam.pro.model.HardwareProbeReport
 import com.cleancam.pro.model.LensMapping
 import com.cleancam.pro.model.LensSlot
 import com.cleancam.pro.model.ProbedCameraInfo
+import com.cleancam.pro.model.VideoQuality
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -238,10 +239,28 @@ object CameraHardwareProbe {
             }
         }
 
-        // 3x Telephoto: look for standalone back camera with focalLength >= 11.0mm
+        // 2.5x Telephoto: standalone ~11..14mm lens if present, else smooth 2.5x on Main camera
+        val tele25Pair = backCandidates.firstOrNull { (id, c) ->
+            val fl = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f
+            id != mainPair?.first && fl in 10.5f..14.0f
+        }
+        if (tele25Pair != null) {
+            result[LensSlot.TELE_2_5X] = buildLensMapping(LensSlot.TELE_2_5X, tele25Pair.first, tele25Pair.second, 1.0f, false)
+        } else if (mainPair != null) {
+            val maxZ = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                mainPair.second.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.upper ?: 8.0f
+            } else 8.0f
+            if (maxZ >= 2.5f) {
+                result[LensSlot.TELE_2_5X] = buildLensMapping(
+                    LensSlot.TELE_2_5X, mainPair.first, mainPair.second, 2.5f, true
+                )
+            }
+        }
+
+        // 3x Telephoto: look for standalone back camera with focalLength >= 14.0mm (or >= 11mm if no 2.5x standalone)
         val telePair = backCandidates.firstOrNull { (id, c) ->
             val fl = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: 0f
-            id != mainPair?.first && fl >= 11.0f
+            id != mainPair?.first && id != tele25Pair?.first && fl >= 11.0f
         }
         if (telePair != null) {
             result[LensSlot.TELE_3X] = buildLensMapping(LensSlot.TELE_3X, telePair.first, telePair.second, 1.0f, false)
@@ -288,6 +307,25 @@ object CameraHardwareProbe {
         val bestPreview = selectBestPreviewSize(yuvSizes)
         val bestVideoPreview = selectBestVideoPreviewSize(yuvSizes)
 
+        val zoomRangeObj = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+        } else null
+        val minZoom = zoomRangeObj?.lower ?: 1.0f
+        val maxZoom = zoomRangeObj?.upper ?: 8.0f
+
+        val fpsRanges = c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray()
+        val supports60Fps = fpsRanges.any { it.upper >= 60 } ||
+            caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_CONSTRAINED_HIGH_SPEED_VIDEO)
+        val maxYuvWidth = yuvSizes.maxOfOrNull { it.width } ?: 1920
+        val supports4K = maxYuvWidth >= 3840 || (c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)?.width ?: 0) >= 3840
+
+        val supportedVideos = buildList {
+            add(VideoQuality.FHD_30)
+            if (supports60Fps) add(VideoQuality.FHD_60)
+            if (supports4K) add(VideoQuality.UHD_30)
+            if (supports4K && supports60Fps) add(VideoQuality.UHD_60)
+        }
+
         val supportsZsl = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_PRIVATE_REPROCESSING) ||
             caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_YUV_REPROCESSING)
         val supportsRaw = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)
@@ -302,6 +340,8 @@ object CameraHardwareProbe {
             focalLengthMm = fl,
             apertures = apertures,
             zoomRatio = zoomRatio,
+            minZoomRatio = minZoom,
+            maxZoomRatio = maxZoom,
             isZoomFallback = isZoomFallback,
             supportsZsl = supportsZsl,
             supportsRaw = supportsRaw,
@@ -314,7 +354,8 @@ object CameraHardwareProbe {
             maxStillSize = bestStill,
             previewSize = bestPreview,
             videoPreviewSize = bestVideoPreview,
-            sensorOrientation = orientation
+            sensorOrientation = orientation,
+            supportedVideoQualities = supportedVideos
         )
     }
 

@@ -14,6 +14,8 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.view.Surface
 import com.cleancam.pro.data.MediaSaver
+import com.cleancam.pro.model.VideoBitrateQuality
+import com.cleancam.pro.model.VideoCodecOption
 import com.cleancam.pro.model.VideoQuality
 import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
@@ -41,6 +43,7 @@ class GlVideoRecorder(
     var videoHeight: Int = 1920
         private set
 
+    private var recordAudioEnabled = true
     private var videoTrackIndex = -1
     private var audioTrackIndex = -1
     private val muxerStarted = AtomicBoolean(false)
@@ -57,19 +60,25 @@ class GlVideoRecorder(
     private val muxerCondition = muxerLock.newCondition()
 
     @SuppressLint("MissingPermission")
-    fun start(quality: VideoQuality): Surface? {
+    fun start(
+        quality: VideoQuality,
+        codecOption: VideoCodecOption = VideoCodecOption.H264,
+        bitrateQuality: VideoBitrateQuality = VideoBitrateQuality.HIGH,
+        audioEnabled: Boolean = true
+    ): Surface? {
         if (isRecording.get()) return inputSurface
 
-        // Portrait video dimensions
+        recordAudioEnabled = audioEnabled
         videoWidth = quality.height
         videoHeight = quality.width
         val fps = quality.fps
-        val bitrate = when (quality) {
+        val baseBitrate = when (quality) {
             VideoQuality.FHD_30 -> 18_000_000
             VideoQuality.FHD_60 -> 26_000_000
             VideoQuality.UHD_30 -> 42_000_000
             VideoQuality.UHD_60 -> 58_000_000
         }
+        val bitrate = (baseBitrate * bitrateQuality.multiplier).toInt()
 
         val created = mediaSaver.createVideoOutputFile() ?: run {
             onError("Không thể tạo file video trong DCIM/CleanCam")
@@ -83,7 +92,7 @@ class GlVideoRecorder(
             val fd = pfd?.fileDescriptor ?: error("Không mở được FileDescriptor")
             muxer = MediaMuxer(fd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
 
-            val mime = selectVideoMime(videoWidth, videoHeight, fps)
+            val mime = selectVideoMime(videoWidth, videoHeight, fps, codecOption)
             val vFormat = MediaFormat.createVideoFormat(mime, videoWidth, videoHeight).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
@@ -97,29 +106,30 @@ class GlVideoRecorder(
                 start()
             }
 
-            // Clean AAC 48kHz >= 192kbps Audio
-            val sampleRate = 48_000
-            val channelCount = 2
-            val aFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channelCount).apply {
-                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
-            }
-            audioEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
-                configure(aFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                start()
-            }
+            if (audioEnabled) {
+                val sampleRate = 48_000
+                val channelCount = 2
+                val aFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channelCount).apply {
+                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                    setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
+                }
+                audioEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).apply {
+                    configure(aFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    start()
+                }
 
-            val minBuf = AudioRecord.getMinBufferSize(
-                sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT
-            ).coerceAtLeast(8192)
-            audioRecord = AudioRecord(
-                MediaRecorder.AudioSource.CAMCORDER,
-                sampleRate,
-                AudioFormat.CHANNEL_IN_STEREO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                minBuf * 2
-            )
+                val minBuf = AudioRecord.getMinBufferSize(
+                    sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(8192)
+                audioRecord = AudioRecord(
+                    MediaRecorder.AudioSource.CAMCORDER,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_STEREO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBuf * 2
+                )
+            }
 
             videoTrackIndex = -1
             audioTrackIndex = -1
@@ -130,7 +140,9 @@ class GlVideoRecorder(
             isRecording.set(true)
 
             videoDrainThread = Thread({ drainVideoLoop() }, "CleanCamVideoDrain").apply { start() }
-            audioThread = Thread({ audioLoop() }, "CleanCamAudioEnc").apply { start() }
+            if (audioEnabled) {
+                audioThread = Thread({ audioLoop() }, "CleanCamAudioEnc").apply { start() }
+            }
 
             inputSurface
         } catch (t: Throwable) {
@@ -211,11 +223,6 @@ class GlVideoRecorder(
                         codec.releaseOutputBuffer(outIdx, false)
                         if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
                     }
-                    else -> {
-                        if (!isRecording.get()) {
-                            // Wait briefly for EOS
-                        }
-                    }
                 }
             }
         } catch (_: Throwable) {
@@ -250,7 +257,6 @@ class GlVideoRecorder(
                 drainAudioOutput(codec, bufferInfo, endOfStream = false)
             }
 
-            // Send EOS to audio encoder
             val eosIdx = codec.dequeueInputBuffer(10_000)
             if (eosIdx >= 0) {
                 val ptsUs = computeAdjustedPtsNs(System.nanoTime()) / 1000L
@@ -301,7 +307,8 @@ class GlVideoRecorder(
     }
 
     private fun tryStartMuxerLocked() {
-        if (!muxerStarted.get() && videoTrackIndex >= 0 && audioTrackIndex >= 0) {
+        val ready = if (recordAudioEnabled) (videoTrackIndex >= 0 && audioTrackIndex >= 0) else (videoTrackIndex >= 0)
+        if (!muxerStarted.get() && ready) {
             muxer?.start()
             muxerStarted.set(true)
             muxerCondition.signalAll()
@@ -318,18 +325,29 @@ class GlVideoRecorder(
         }
     }
 
-    private fun selectVideoMime(w: Int, h: Int, fps: Int): String {
+    private fun selectVideoMime(w: Int, h: Int, fps: Int, preferred: VideoCodecOption): String {
+        val preferredMime = if (preferred == VideoCodecOption.HEVC) {
+            MediaFormat.MIMETYPE_VIDEO_HEVC
+        } else {
+            MediaFormat.MIMETYPE_VIDEO_AVC
+        }
+        val fallbackMime = if (preferredMime == MediaFormat.MIMETYPE_VIDEO_HEVC) {
+            MediaFormat.MIMETYPE_VIDEO_AVC
+        } else {
+            MediaFormat.MIMETYPE_VIDEO_HEVC
+        }
+
         val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
         for (info in list.codecInfos) {
             if (!info.isEncoder) continue
-            if (info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) }) {
-                val caps = info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC).videoCapabilities
+            if (info.supportedTypes.any { it.equals(preferredMime, true) }) {
+                val caps = info.getCapabilitiesForType(preferredMime).videoCapabilities
                 if (caps != null && caps.areSizeAndRateSupported(w, h, fps.toDouble())) {
-                    return MediaFormat.MIMETYPE_VIDEO_AVC
+                    return preferredMime
                 }
             }
         }
-        return MediaFormat.MIMETYPE_VIDEO_HEVC
+        return fallbackMime
     }
 
     private fun cleanupInternal(finalize: Boolean) {

@@ -1,6 +1,7 @@
 package com.cleancam.pro.gl
 
 import com.cleancam.pro.gl.ColorScienceMath.Rgb
+import com.cleancam.pro.model.ColorFilterPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -59,5 +60,12 @@ class ColorScienceMathTest {
         val inBlueSat = ColorScienceMath.rgbToHsl(coolBlue).s
         val outBlueSat = ColorScienceMath.rgbToHsl(trimmedBlue).s
         assertEquals(inBlueSat * 0.94f, outBlueSat, 0.01f)
+    }
+
+    @Test
+    fun filterPresets_haveUniqueSequentialShaderIds() {
+        val ids = ColorFilterPreset.entries.map { it.shaderId }
+        assertEquals(9, ids.size)
+        assertEquals((0..8).toList(), ids)
     }
 }

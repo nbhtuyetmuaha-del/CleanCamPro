@@ -5,18 +5,20 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val CleanBlack = Color(0xFF0A0A0C)
-val CleanSurface = Color(0xFF15161A)
-val CleanSurfaceElevated = Color(0xFF1F2128)
-val CleanAccent = Color(0xFF38BDF8)      // Crisp neutral sky-cyan
-val CleanWarmAmber = Color(0xFFF59E0B)   // AE/WB Lock active indicator
-val CleanTextPrimary = Color(0xFFF8FAFC)
-val CleanTextSecondary = Color(0xFF94A3B8)
+val CleanBlack = Color(0xFF000000)
+val CleanSurface = Color(0xFF141416)
+val CleanSurfaceElevated = Color(0xFF1F2024)
+val IosYellow = Color(0xFFFFD60A)       // Signature iOS Camera Yellow
+val CleanAccent = IosYellow
+val CleanWarmAmber = IosYellow
+val CleanBadgeBg = Color(0x73000000)    // ~45% translucent dark badge
+val CleanTextPrimary = Color(0xFFFFFFFF)
+val CleanTextSecondary = Color(0xFF9E9EA7)
 
 private val CleanDarkScheme = darkColorScheme(
-    primary = CleanAccent,
+    primary = IosYellow,
     onPrimary = Color.Black,
-    secondary = CleanWarmAmber,
+    secondary = IosYellow,
     background = CleanBlack,
     onBackground = CleanTextPrimary,
     surface = CleanSurface,

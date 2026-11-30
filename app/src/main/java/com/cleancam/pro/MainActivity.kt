@@ -37,6 +37,7 @@ import com.cleancam.pro.ui.ColorGradingSheet
 import com.cleancam.pro.ui.HardwareProbeScreen
 import com.cleancam.pro.ui.QuickPreviewDialog
 import com.cleancam.pro.ui.SettingsSheet
+import com.cleancam.pro.ui.VideoSettingsSheet
 import com.cleancam.pro.ui.theme.CleanCamTheme
 
 class MainActivity : ComponentActivity() {
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
 
                 var showSettings by remember { mutableStateOf(false) }
                 var showColorSheet by remember { mutableStateOf(false) }
+                var showVideoSettings by remember { mutableStateOf(false) }
                 var showProbeScreen by remember { mutableStateOf(false) }
                 var previewItem by remember { mutableStateOf<CapturedMediaItem?>(null) }
 
@@ -108,7 +110,7 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("CleanCam Pro cần quyền Camera & Micro để hoạt động.", color = Color.White)
+                        Text("Hcam cần quyền Camera & Micro để hoạt động.", color = Color.White)
                         Spacer(modifier = Modifier.height(16.dp))
                         Button(onClick = {
                             permissionLauncher.launch(
@@ -132,11 +134,16 @@ class MainActivity : ComponentActivity() {
                         glRenderer = viewModel.glRenderer,
                         onSelectMode = viewModel::selectMode,
                         onSelectLens = viewModel::selectLens,
+                        onContinuousZoomChange = viewModel::setContinuousZoomRatio,
                         onToggleFrontBack = viewModel::toggleFrontBack,
                         onCycleFlash = viewModel::cycleFlashMode,
                         onCycleAspectRatio = viewModel::cycleAspectRatio,
-                        onCycleVideoQuality = viewModel::cycleVideoQuality,
+                        onCycleTimer = viewModel::cycleTimerOption,
+                        onToggleGrid = { viewModel.setShowGrid(!state.showGrid) },
+                        onToggleVideoResolution = viewModel::toggleVideoResolution,
+                        onToggleVideoFps = viewModel::toggleVideoFps,
                         onSelectBokehStrength = viewModel::setBokehStrength,
+                        onSelectFilterPreset = viewModel::selectFilterPreset,
                         onToggleAeWbLock = viewModel::toggleAeWbLock,
                         onTapToFocus = viewModel::onTapToFocus,
                         onLongPressFocusLock = viewModel::onLongPressFocusLock,
@@ -146,6 +153,7 @@ class MainActivity : ComponentActivity() {
                         onShutter = viewModel::onShutterClicked,
                         onToggleVideoPauseResume = viewModel::toggleVideoPauseResume,
                         onOpenColorSheet = { showColorSheet = true },
+                        onOpenVideoSettings = { showVideoSettings = true },
                         onOpenSettings = { showSettings = true },
                         onOpenPreview = { previewItem = it },
                         onDismissBanner = viewModel::dismissBanner
@@ -158,6 +166,19 @@ class MainActivity : ComponentActivity() {
                             onPickCubeLut = { lutPickerLauncher.launch(arrayOf("*/*")) },
                             onClearCubeLut = viewModel::clearCubeLut,
                             onDismiss = { showColorSheet = false }
+                        )
+                    }
+
+                    if (showVideoSettings) {
+                        VideoSettingsSheet(
+                            state = state,
+                            onSelectVideoQuality = viewModel::setVideoQuality,
+                            onSetStabilization = viewModel::setVideoStabilization,
+                            onSelectCodec = viewModel::setVideoCodec,
+                            onSelectBitrate = viewModel::setVideoBitrate,
+                            onSetTorch = viewModel::setTorchEnabled,
+                            onSetAudioEnabled = viewModel::setVideoAudioEnabled,
+                            onDismiss = { showVideoSettings = false }
                         )
                     }
 

@@ -87,6 +87,8 @@ class Camera2Controller(
     private var saveRawDng: Boolean = false
     private var kelvinManualEnabled: Boolean = false
     private var kelvinValue: Int = 5200
+    private var activeZoomRatio: Float = 1.0f
+    private var videoStabilizationEnabled: Boolean = true
 
     private val isClosing = AtomicBoolean(false)
     private val pendingCaptureMeta = ConcurrentLinkedDeque<TotalCaptureResult>()
@@ -129,6 +131,7 @@ class Camera2Controller(
 
         isClosing.set(false)
         currentLens = lens
+        activeZoomRatio = lens.zoomRatio
         previewSurface = surface
         currentMode = mode
         isVideoMode = (mode == CameraMode.VIDEO)
@@ -269,7 +272,9 @@ class Camera2Controller(
         ev: Int,
         wideAperture: Boolean,
         kelvinManual: Boolean,
-        kelvin: Int
+        kelvin: Int,
+        zoomRatio: Float = activeZoomRatio,
+        videoStabilization: Boolean = videoStabilizationEnabled
     ) {
         currentMode = mode
         flashMode = flash
@@ -279,6 +284,13 @@ class Camera2Controller(
         wideApertureLock = wideAperture
         kelvinManualEnabled = kelvinManual
         kelvinValue = kelvin
+        activeZoomRatio = zoomRatio
+        videoStabilizationEnabled = videoStabilization
+        updateRepeatingPreview()
+    }
+
+    fun setZoomRatio(zoomRatio: Float) {
+        activeZoomRatio = zoomRatio
         updateRepeatingPreview()
     }
 
@@ -487,12 +499,20 @@ class Camera2Controller(
             builder.set(CaptureRequest.EDGE_MODE, CameraMetadata.EDGE_MODE_FAST)
         }
 
-        // Optical stabilization (OIS)
-        if (lens.supportsOis) {
+        // Optical stabilization (OIS) & Video EIS
+        if (lens.supportsOis && (!isVideoMode || videoStabilizationEnabled)) {
             builder.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_ON)
+        } else if (isVideoMode && !videoStabilizationEnabled &&
+            reqKeys.contains(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE.name)
+        ) {
+            builder.set(CaptureRequest.LENS_OPTICAL_STABILIZATION_MODE, CameraMetadata.LENS_OPTICAL_STABILIZATION_MODE_OFF)
         }
         if (isVideoMode && lens.supportsEis) {
-            builder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON)
+            builder.set(
+                CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,
+                if (videoStabilizationEnabled) CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_ON
+                else CameraMetadata.CONTROL_VIDEO_STABILIZATION_MODE_OFF
+            )
         }
 
         // Variable physical aperture lock (e.g. f/1.4 on Honor Magic 7 Pro!)
@@ -503,11 +523,12 @@ class Camera2Controller(
             }
         }
 
-        // Logical multi-camera zoom ratio (used for 0.5x / 3x fallback if standalone ID unavailable)
+        // Continuous / logical multi-camera zoom ratio
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             reqKeys.contains(CaptureRequest.CONTROL_ZOOM_RATIO.name)
         ) {
-            builder.set(CaptureRequest.CONTROL_ZOOM_RATIO, lens.zoomRatio)
+            val clampedZoom = activeZoomRatio.coerceIn(lens.minZoomRatio, lens.maxZoomRatio)
+            builder.set(CaptureRequest.CONTROL_ZOOM_RATIO, clampedZoom)
         }
 
         // Target FPS range for video

@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer metallic Leica/iOS lens bezel -->
+    <path
+        android:pathData="M54,23 A31,31 0 1,1 53.99,23 Z"
+        android:strokeWidth="2.2"
+        android:strokeColor="#FF3F424A"
+        android:fillColor="#FF111216" />
+
+    <!-- Subtle inner machined ring -->
+    <path
+        android:pathData="M54,28 A26,26 0 1,1 53.99,28 Z"
+        android:strokeWidth="1.0"
+        android:strokeColor="#FF525660"
+        android:fillColor="#FF090A0D" />
+
+    <!-- Aperture blades ring -->
+    <path
+        android:pathData="M54,34 A20,20 0 1,1 53.99,34 Z"
+        android:strokeWidth="1.2"
+        android:strokeColor="#FF2A2D35"
+        android:fillColor="#FF0D1017" />
+
+    <!-- Coated optical glass core -->
+    <path android:pathData="M54,40 A14,14 0 1,1 53.99,40 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="50"
+                android:centerY="48"
+                android:gradientRadius="16"
+                android:type="radial">
+                <item android:color="#FF254D7A" android:offset="0.0" />
+                <item android:color="#FF11233D" android:offset="0.55" />
+                <item android:color="#FF070A12" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Specular lens reflections -->
+    <path
+        android:pathData="M48,45 A3.5,3.5 0 1,1 47.99,45 Z"
+        android:fillColor="#AAFFFFFF" />
+    <path
+        android:pathData="M59,57 A1.8,1.8 0 1,1 58.99,57 Z"
+        android:fillColor="#66FFD60A" />
+
+    <!-- Leica signature red dot + iOS gold accent micro-mark -->
+    <path
+        android:pathData="M74,31 A2.4,2.4 0 1,1 73.99,31 Z"
+        android:fillColor="#FFE11D48" />
+</vector>

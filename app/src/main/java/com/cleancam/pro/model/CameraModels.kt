@@ -13,14 +13,21 @@ enum class CameraMode(val label: String) {
 enum class LensSlot(val label: String, val targetZoomFallback: Float) {
     ULTRAWIDE_0_5X("0.5x", 0.5f),
     MAIN_1X("1x", 1.0f),
+    TELE_2_5X("2.5x", 2.5f),
     TELE_3X("3x", 3.0f),
     FRONT("Trước", 1.0f)
 }
 
 enum class AspectRatioOption(val label: String, val widthRatio: Int, val heightRatio: Int) {
-    RATIO_4_3("4:3", 3, 4),   // Portrait sensor orientation 3:4
+    RATIO_4_3("4:3", 3, 4),
     RATIO_1_1("1:1", 1, 1),
-    RATIO_16_9("16:9", 9, 16) // Portrait sensor orientation 9:16
+    RATIO_16_9("16:9", 9, 16)
+}
+
+enum class TimerOption(val label: String, val seconds: Int) {
+    OFF("Tắt", 0),
+    THREE_SEC("3s", 3),
+    TEN_SEC("10s", 10)
 }
 
 enum class ColorProfile(val label: String) {
@@ -28,6 +35,28 @@ enum class ColorProfile(val label: String) {
     PORTRAIT_SKIN("Portrait Skin"),
     NEUTRAL_FLAT("Neutral Flat"),
     CUSTOM_LUT("3D LUT")
+}
+
+enum class FilterGroup(val label: String) {
+    BASE("Gốc"),
+    LEICA("Leica"),
+    IPHONE("iPhone")
+}
+
+enum class ColorFilterPreset(
+    val shaderId: Int,
+    val label: String,
+    val group: FilterGroup
+) {
+    ORIGINAL(0, "Original", FilterGroup.BASE),
+    LEICA_AUTHENTIC(1, "Authentic", FilterGroup.LEICA),
+    LEICA_VIBRANT(2, "Vibrant", FilterGroup.LEICA),
+    LEICA_BW(3, "B&W Mono", FilterGroup.LEICA),
+    IPHONE_VIVID(4, "Vivid", FilterGroup.IPHONE),
+    IPHONE_RICH_CONTRAST(5, "Rich Contrast", FilterGroup.IPHONE),
+    IPHONE_WARM(6, "Warm", FilterGroup.IPHONE),
+    IPHONE_COOL(7, "Cool", FilterGroup.IPHONE),
+    IPHONE_DRAMATIC(8, "Dramatic", FilterGroup.IPHONE)
 }
 
 enum class BokehStrength(val label: String, val fStopLabel: String, val blurRadiusPx: Float) {
@@ -44,21 +73,32 @@ enum class FlashMode(val label: String) {
     TORCH("Đèn pin")
 }
 
-enum class VideoQuality(val label: String, val width: Int, val height: Int, val fps: Int) {
-    FHD_30("1080p 30", 1920, 1080, 30),
-    FHD_60("1080p 60", 1920, 1080, 60),
-    UHD_30("4K 30", 3840, 2160, 30),
-    UHD_60("4K 60", 3840, 2160, 60)
+enum class VideoQuality(val label: String, val resBadge: String, val fpsBadge: String, val width: Int, val height: Int, val fps: Int) {
+    FHD_30("1080p 30fps", "HD", "30", 1920, 1080, 30),
+    FHD_60("1080p 60fps", "HD", "60", 1920, 1080, 60),
+    UHD_30("4K 30fps", "4K", "30", 3840, 2160, 30),
+    UHD_60("4K 60fps", "4K", "60", 3840, 2160, 60)
+}
+
+enum class VideoCodecOption(val label: String) {
+    H264("H.264"),
+    HEVC("HEVC (H.265)")
+}
+
+enum class VideoBitrateQuality(val label: String, val multiplier: Float) {
+    STANDARD("Tiêu chuẩn", 0.72f),
+    HIGH("Cao", 1.0f)
 }
 
 data class ColorGradingParams(
     val profile: ColorProfile = ColorProfile.CLEAN_NATURAL,
-    val exposureOffset: Float = 0.0f,        // -1.0 .. +1.0 (shader lift/EV fine)
-    val shadowLift: Float = 0.22f,           // 0.0 .. 1.0 (Clean Natural lifts crushed shadows cleanly)
-    val saturation: Float = 0.94f,           // 0.5 .. 1.3 (0.94 avoids stock oversaturation)
-    val redOrangeSaturation: Float = 0.92f,  // 0.5 .. 1.2 (0.92 cleans skin & white product tint)
-    val warmth: Float = 0.0f,                // -0.3 .. +0.3
-    val lutIntensity: Float = 0.85f,         // 0.0 .. 1.0
+    val filterPreset: ColorFilterPreset = ColorFilterPreset.ORIGINAL,
+    val exposureOffset: Float = 0.0f,
+    val shadowLift: Float = 0.22f,
+    val saturation: Float = 0.94f,
+    val redOrangeSaturation: Float = 0.92f,
+    val warmth: Float = 0.0f,
+    val lutIntensity: Float = 0.85f,
     val lutName: String? = null
 )
 
@@ -69,6 +109,8 @@ data class LensMapping(
     val focalLengthMm: Float,
     val apertures: List<Float>,
     val zoomRatio: Float = 1.0f,
+    val minZoomRatio: Float = 1.0f,
+    val maxZoomRatio: Float = 10.0f,
     val isZoomFallback: Boolean = false,
     val supportsZsl: Boolean = false,
     val supportsRaw: Boolean = false,
@@ -81,7 +123,8 @@ data class LensMapping(
     val maxStillSize: Size = Size(4000, 3000),
     val previewSize: Size = Size(1440, 1080),
     val videoPreviewSize: Size = Size(1920, 1080),
-    val sensorOrientation: Int = 90
+    val sensorOrientation: Int = 90,
+    val supportedVideoQualities: List<VideoQuality> = VideoQuality.entries
 )
 
 data class ProbedCameraInfo(
@@ -136,7 +179,12 @@ data class CameraUiState(
     val activeLens: LensSlot = LensSlot.MAIN_1X,
     val availableLenses: List<LensSlot> = listOf(LensSlot.MAIN_1X),
     val currentLensMapping: LensMapping? = null,
+    val continuousZoomRatio: Float = 1.0f,
+    val minHardwareZoom: Float = 0.5f,
+    val maxHardwareZoom: Float = 10.0f,
     val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
+    val timerOption: TimerOption = TimerOption.OFF,
+    val countdownRemainingSec: Int = 0,
     val flashMode: FlashMode = FlashMode.OFF,
     val bokehStrength: BokehStrength = BokehStrength.MEDIUM,
     val colorParams: ColorGradingParams = ColorGradingParams(),
@@ -155,6 +203,11 @@ data class CameraUiState(
     val saveRawDng: Boolean = false,
     val saveOriginalWithBokeh: Boolean = true,
     val videoQuality: VideoQuality = VideoQuality.UHD_30,
+    val supportedVideoQualities: List<VideoQuality> = VideoQuality.entries,
+    val videoStabilizationEnabled: Boolean = true,
+    val videoCodec: VideoCodecOption = VideoCodecOption.H264,
+    val videoBitrateQuality: VideoBitrateQuality = VideoBitrateQuality.HIGH,
+    val videoAudioEnabled: Boolean = true,
     val isRecording: Boolean = false,
     val isRecordingPaused: Boolean = false,
     val recordingDurationSec: Long = 0L,
