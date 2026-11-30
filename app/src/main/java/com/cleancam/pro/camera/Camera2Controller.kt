@@ -84,6 +84,7 @@ class Camera2Controller(
     private var awbLocked: Boolean = false
     private var evIndex: Int = 0
     private var wideApertureLock: Boolean = true
+    private var selectedPhysicalAperture: Float? = null
     private var saveRawDng: Boolean = false
     private var kelvinManualEnabled: Boolean = false
     private var kelvinValue: Int = 5200
@@ -271,6 +272,7 @@ class Camera2Controller(
         awbLock: Boolean,
         ev: Int,
         wideAperture: Boolean,
+        physicalAperture: Float?,
         kelvinManual: Boolean,
         kelvin: Int,
         zoomRatio: Float = activeZoomRatio,
@@ -282,6 +284,7 @@ class Camera2Controller(
         awbLocked = awbLock
         evIndex = ev
         wideApertureLock = wideAperture
+        selectedPhysicalAperture = physicalAperture
         kelvinManualEnabled = kelvinManual
         kelvinValue = kelvin
         activeZoomRatio = zoomRatio
@@ -515,11 +518,13 @@ class Camera2Controller(
             )
         }
 
-        // Variable physical aperture lock (e.g. f/1.4 on Honor Magic 7 Pro!)
-        if (wideApertureLock && lens.supportsManualAperture && lens.apertures.isNotEmpty()) {
-            val widest = lens.apertures.minOrNull()
-            if (widest != null) {
-                builder.set(CaptureRequest.LENS_APERTURE, widest)
+        // Variable physical aperture control (e.g. f/1.4 or f/2.0 on Honor Magic 7 Pro)
+        if (lens.supportsManualAperture && lens.apertures.isNotEmpty()) {
+            val chosen = selectedPhysicalAperture?.takeIf { ap ->
+                lens.apertures.any { kotlin.math.abs(it - ap) < 0.05f }
+            } ?: if (wideApertureLock) lens.apertures.minOrNull() else null
+            if (chosen != null) {
+                builder.set(CaptureRequest.LENS_APERTURE, chosen)
             }
         }
 

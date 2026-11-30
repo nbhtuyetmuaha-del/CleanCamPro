@@ -197,6 +197,7 @@ data class CameraUiState(
     val kelvinManualEnabled: Boolean = false,
     val kelvinValue: Int = 5200,
     val wideApertureLock: Boolean = true,
+    val selectedPhysicalAperture: Float? = null,
     val autoBoostScreenBrightness: Boolean = true,
     val showGrid: Boolean = true,
     val showLeveler: Boolean = true,

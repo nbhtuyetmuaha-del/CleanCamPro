@@ -44,6 +44,7 @@ data class PersistedSettings(
     val lutUri: String? = null,
     val lutName: String? = null,
     val wideApertureLock: Boolean = true,
+    val selectedPhysicalAperture: Float = 0f, // 0f means auto-widest
     val autoBoostBrightness: Boolean = true,
     val showGrid: Boolean = true,
     val showLeveler: Boolean = true,
@@ -78,6 +79,7 @@ class SettingsRepository(private val context: Context) {
         val LUT_URI = stringPreferencesKey("lut_uri")
         val LUT_NAME = stringPreferencesKey("lut_name")
         val WIDE_APERTURE_LOCK = booleanPreferencesKey("wide_aperture_lock")
+        val SELECTED_APERTURE = floatPreferencesKey("selected_physical_aperture")
         val AUTO_BOOST_BRIGHTNESS = booleanPreferencesKey("auto_boost_brightness")
         val SHOW_GRID = booleanPreferencesKey("show_grid")
         val SHOW_LEVELER = booleanPreferencesKey("show_leveler")
@@ -111,6 +113,7 @@ class SettingsRepository(private val context: Context) {
             lutUri = prefs[Keys.LUT_URI],
             lutName = prefs[Keys.LUT_NAME],
             wideApertureLock = prefs[Keys.WIDE_APERTURE_LOCK] ?: true,
+            selectedPhysicalAperture = prefs[Keys.SELECTED_APERTURE] ?: 0f,
             autoBoostBrightness = prefs[Keys.AUTO_BOOST_BRIGHTNESS] ?: true,
             showGrid = prefs[Keys.SHOW_GRID] ?: true,
             showLeveler = prefs[Keys.SHOW_LEVELER] ?: true,
@@ -133,6 +136,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateFlashMode(flash: FlashMode) = edit { it[Keys.FLASH_MODE] = flash.name }
     suspend fun updateBokehStrength(strength: BokehStrength) = edit { it[Keys.BOKEH_STRENGTH] = strength.name }
     suspend fun updateWideApertureLock(enabled: Boolean) = edit { it[Keys.WIDE_APERTURE_LOCK] = enabled }
+    suspend fun updateSelectedPhysicalAperture(aperture: Float) = edit { it[Keys.SELECTED_APERTURE] = aperture }
     suspend fun updateAutoBoostBrightness(enabled: Boolean) = edit { it[Keys.AUTO_BOOST_BRIGHTNESS] = enabled }
     suspend fun updateShowGrid(enabled: Boolean) = edit { it[Keys.SHOW_GRID] = enabled }
     suspend fun updateShowLeveler(enabled: Boolean) = edit { it[Keys.SHOW_LEVELER] = enabled }

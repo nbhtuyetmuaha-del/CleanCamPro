@@ -170,6 +170,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     bokehStrength = saved.bokehStrength,
                     colorParams = color,
                     wideApertureLock = saved.wideApertureLock,
+                    selectedPhysicalAperture = saved.selectedPhysicalAperture.takeIf { it > 0f },
                     autoBoostScreenBrightness = saved.autoBoostBrightness,
                     showGrid = saved.showGrid,
                     showLeveler = saved.showLeveler,
@@ -645,6 +646,16 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         pushCameraParams()
     }
 
+    fun selectPhysicalAperture(aperture: Float) {
+        _uiState.update { it.copy(selectedPhysicalAperture = aperture, wideApertureLock = true) }
+        viewModelScope.launch {
+            settingsRepo.updateSelectedPhysicalAperture(aperture)
+            settingsRepo.updateWideApertureLock(true)
+        }
+        pushCameraParams()
+        showBanner("Khẩu độ ống kính: f/$aperture")
+    }
+
     fun setAutoBoostBrightness(enabled: Boolean) {
         _uiState.update { it.copy(autoBoostScreenBrightness = enabled) }
         viewModelScope.launch { settingsRepo.updateAutoBoostBrightness(enabled) }
@@ -928,6 +939,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             awbLock = s.awbLocked,
             ev = s.evIndex,
             wideAperture = s.wideApertureLock,
+            physicalAperture = s.selectedPhysicalAperture,
             kelvinManual = s.kelvinManualEnabled,
             kelvin = s.kelvinValue,
             zoomRatio = s.continuousZoomRatio,

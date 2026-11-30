@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
                             onToggleGrid = { viewModel.setShowGrid(!state.showGrid) },
                             onToggleVideoResolution = viewModel::toggleVideoResolution,
                             onToggleVideoFps = viewModel::toggleVideoFps,
+                            onSelectPhysicalAperture = viewModel::selectPhysicalAperture,
                             onSelectBokehStrength = viewModel::setBokehStrength,
                             onSelectFilterPreset = viewModel::selectFilterPreset,
                             onToggleAeWbLock = viewModel::toggleAeWbLock,
