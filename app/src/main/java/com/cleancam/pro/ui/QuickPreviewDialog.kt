@@ -3,10 +3,12 @@ package com.cleancam.pro.ui
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +26,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,17 +40,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.cleancam.pro.model.BokehStrength
 import com.cleancam.pro.model.CapturedMediaItem
-import com.cleancam.pro.ui.theme.CleanAccent
+import com.cleancam.pro.ui.theme.CleanBlack
 import com.cleancam.pro.ui.theme.CleanSurface
+import com.cleancam.pro.ui.theme.IosYellow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,6 +69,8 @@ fun QuickPreviewDialog(
     var currentItem by remember(initialItem.uri) { mutableStateOf(initialItem) }
     var bitmap by remember(currentItem.uri) { mutableStateOf<Bitmap?>(null) }
     var isUpdatingBokeh by remember { mutableStateOf(false) }
+
+    BackHandler(onBack = onDismiss)
 
     LaunchedEffect(currentItem.uri) {
         bitmap = withContext(Dispatchers.IO) {
@@ -82,123 +89,135 @@ fun QuickPreviewDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    // Full-screen edge-to-edge overlay inside Activity window (prevents OEM Dialog bottom clipping)
+    Surface(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { } },
+        color = CleanBlack
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black)
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            Row(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Default.Close, contentDescription = "Đóng", tint = Color.White)
+            }
+            Text(
+                text = currentItem.displayName,
+                color = Color.White,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+            )
+            Row {
+                IconButton(onClick = {
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(currentItem.uri, if (currentItem.isVideo) "video/*" else "image/*")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(intent)
+                    }
+                }) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Mở ngoài", tint = Color.White)
+                }
+                IconButton(onClick = {
+                    onDelete(currentItem)
+                    onDismiss()
+                }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Xóa", tint = Color(0xFFFF453A))
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            bitmap?.let { bmp ->
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = currentItem.displayName,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } ?: Text("Đang tải...", color = Color.Gray)
+
+            if (isUpdatingBokeh) {
+                CircularProgressIndicator(color = IosYellow)
+            }
+        }
+
+        // Re-edit Bokeh strength directly in Quick Preview when originalUri is saved
+        if (currentItem.originalUri != null && !currentItem.isVideo) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .background(CleanSurface)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Đóng", tint = Color.White)
-                }
-                Text(currentItem.displayName, color = Color.White, fontSize = 12.sp)
-                Row {
-                    IconButton(onClick = {
-                        runCatching {
-                            val intent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(currentItem.uri, if (currentItem.isVideo) "video/*" else "image/*")
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(intent)
-                        }
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Mở ngoài", tint = Color.White)
-                    }
-                    IconButton(onClick = {
-                        onDelete(currentItem)
-                        onDismiss()
-                    }) {
-                        Icon(Icons.Default.Delete, contentDescription = "Xóa", tint = Color(0xFFF87171))
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                bitmap?.let { bmp ->
-                    Image(
-                        bitmap = bmp.asImageBitmap(),
-                        contentDescription = currentItem.displayName,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } ?: Text("Đang tải...", color = Color.Gray)
-
-                if (isUpdatingBokeh) {
-                    CircularProgressIndicator(color = CleanAccent)
-                }
-            }
-
-            // Re-edit Bokeh strength directly in Quick Preview when originalUri is saved
-            if (currentItem.originalUri != null && !currentItem.isVideo) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(CleanSurface)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Text(
+                    "Chỉnh lại mức độ xóa phông (lưu bản mới)",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        "Chỉnh lại mức độ xóa phông (lưu bản mới)",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        BokehStrength.entries.forEach { strength ->
-                            val selected = currentItem.bokehStrength == strength
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(
-                                        if (selected) CleanAccent.copy(alpha = 0.25f)
-                                        else Color.White.copy(alpha = 0.1f)
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (selected) CleanAccent else Color.Transparent,
-                                        RoundedCornerShape(10.dp)
-                                    )
-                                    .clickable(enabled = !isUpdatingBokeh) {
-                                        isUpdatingBokeh = true
-                                        scope.launch {
-                                            val updated = onReapplyBokeh(currentItem, strength)
-                                            if (updated != null) currentItem = updated
-                                            isUpdatingBokeh = false
-                                        }
-                                    }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    "${strength.label} ${if (strength != BokehStrength.OFF) strength.fStopLabel else ""}".trim(),
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (selected) CleanAccent else Color.White
+                    BokehStrength.entries.forEach { strength ->
+                        val selected = currentItem.bokehStrength == strength
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (selected) IosYellow.copy(alpha = 0.22f)
+                                    else Color.White.copy(alpha = 0.10f)
                                 )
-                            }
+                                .border(
+                                    1.2.dp,
+                                    if (selected) IosYellow else Color.Transparent,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable(enabled = !isUpdatingBokeh) {
+                                    isUpdatingBokeh = true
+                                    scope.launch {
+                                        val updated = onReapplyBokeh(currentItem, strength)
+                                        if (updated != null) currentItem = updated
+                                        isUpdatingBokeh = false
+                                    }
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (strength == BokehStrength.OFF) strength.label
+                                else "${strength.label}\n${strength.fStopLabel}",
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                textAlign = TextAlign.Center,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) IosYellow else Color.White
+                            )
                         }
                     }
                 }
             }
         }
+    }
     }
 }

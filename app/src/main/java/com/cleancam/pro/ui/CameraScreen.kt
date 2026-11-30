@@ -442,26 +442,28 @@ fun CameraScreen(
                     }
                 }
 
-                // Subtle lens/aperture pill in top-left corner
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(CleanBadgeBg)
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                ) {
-                    val apText = if (state.wideApertureLock && state.currentLensMapping?.apertures?.isNotEmpty() == true) {
-                        "f/${state.currentLensMapping.apertures.min()}"
-                    } else {
-                        state.currentLensMapping?.apertures?.firstOrNull()?.let { "f/$it" } ?: ""
+                // Subtle lens/aperture pill in top-left corner (hidden while chevron drawer is expanded)
+                if (!showChevronDrawer) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CleanBadgeBg)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        val apText = if (state.wideApertureLock && state.currentLensMapping?.apertures?.isNotEmpty() == true) {
+                            "f/${state.currentLensMapping.apertures.min()}"
+                        } else {
+                            state.currentLensMapping?.apertures?.firstOrNull()?.let { "f/$it" } ?: ""
+                        }
+                        Text(
+                            "${state.activeLens.label} $apText",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
-                    Text(
-                        "${state.activeLens.label} $apText",
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium
-                    )
                 }
 
                 // Countdown Timer Overlay

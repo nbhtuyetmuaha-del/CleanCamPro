@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -129,80 +130,82 @@ class MainActivity : ComponentActivity() {
                         onExportJson = { viewModel.exportProbeJson() }
                     )
                 } else {
-                    CameraScreen(
-                        state = state,
-                        glRenderer = viewModel.glRenderer,
-                        onSelectMode = viewModel::selectMode,
-                        onSelectLens = viewModel::selectLens,
-                        onContinuousZoomChange = viewModel::setContinuousZoomRatio,
-                        onToggleFrontBack = viewModel::toggleFrontBack,
-                        onCycleFlash = viewModel::cycleFlashMode,
-                        onCycleAspectRatio = viewModel::cycleAspectRatio,
-                        onCycleTimer = viewModel::cycleTimerOption,
-                        onToggleGrid = { viewModel.setShowGrid(!state.showGrid) },
-                        onToggleVideoResolution = viewModel::toggleVideoResolution,
-                        onToggleVideoFps = viewModel::toggleVideoFps,
-                        onSelectBokehStrength = viewModel::setBokehStrength,
-                        onSelectFilterPreset = viewModel::selectFilterPreset,
-                        onToggleAeWbLock = viewModel::toggleAeWbLock,
-                        onTapToFocus = viewModel::onTapToFocus,
-                        onLongPressFocusLock = viewModel::onLongPressFocusLock,
-                        onEvChange = viewModel::setEvIndex,
-                        onUpdateColorParams = viewModel::updateColorParams,
-                        onKelvinChange = viewModel::setKelvin,
-                        onShutter = viewModel::onShutterClicked,
-                        onToggleVideoPauseResume = viewModel::toggleVideoPauseResume,
-                        onOpenColorSheet = { showColorSheet = true },
-                        onOpenVideoSettings = { showVideoSettings = true },
-                        onOpenSettings = { showSettings = true },
-                        onOpenPreview = { previewItem = it },
-                        onDismissBanner = viewModel::dismissBanner
-                    )
-
-                    if (showColorSheet) {
-                        ColorGradingSheet(
-                            params = state.colorParams,
-                            onUpdate = viewModel::updateColorParams,
-                            onPickCubeLut = { lutPickerLauncher.launch(arrayOf("*/*")) },
-                            onClearCubeLut = viewModel::clearCubeLut,
-                            onDismiss = { showColorSheet = false }
-                        )
-                    }
-
-                    if (showVideoSettings) {
-                        VideoSettingsSheet(
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        CameraScreen(
                             state = state,
-                            onSelectVideoQuality = viewModel::setVideoQuality,
-                            onSetStabilization = viewModel::setVideoStabilization,
-                            onSelectCodec = viewModel::setVideoCodec,
-                            onSelectBitrate = viewModel::setVideoBitrate,
-                            onSetTorch = viewModel::setTorchEnabled,
-                            onSetAudioEnabled = viewModel::setVideoAudioEnabled,
-                            onDismiss = { showVideoSettings = false }
+                            glRenderer = viewModel.glRenderer,
+                            onSelectMode = viewModel::selectMode,
+                            onSelectLens = viewModel::selectLens,
+                            onContinuousZoomChange = viewModel::setContinuousZoomRatio,
+                            onToggleFrontBack = viewModel::toggleFrontBack,
+                            onCycleFlash = viewModel::cycleFlashMode,
+                            onCycleAspectRatio = viewModel::cycleAspectRatio,
+                            onCycleTimer = viewModel::cycleTimerOption,
+                            onToggleGrid = { viewModel.setShowGrid(!state.showGrid) },
+                            onToggleVideoResolution = viewModel::toggleVideoResolution,
+                            onToggleVideoFps = viewModel::toggleVideoFps,
+                            onSelectBokehStrength = viewModel::setBokehStrength,
+                            onSelectFilterPreset = viewModel::selectFilterPreset,
+                            onToggleAeWbLock = viewModel::toggleAeWbLock,
+                            onTapToFocus = viewModel::onTapToFocus,
+                            onLongPressFocusLock = viewModel::onLongPressFocusLock,
+                            onEvChange = viewModel::setEvIndex,
+                            onUpdateColorParams = viewModel::updateColorParams,
+                            onKelvinChange = viewModel::setKelvin,
+                            onShutter = viewModel::onShutterClicked,
+                            onToggleVideoPauseResume = viewModel::toggleVideoPauseResume,
+                            onOpenColorSheet = { showColorSheet = true },
+                            onOpenVideoSettings = { showVideoSettings = true },
+                            onOpenSettings = { showSettings = true },
+                            onOpenPreview = { previewItem = it },
+                            onDismissBanner = viewModel::dismissBanner
                         )
-                    }
 
-                    if (showSettings) {
-                        SettingsSheet(
-                            state = state,
-                            onDismiss = { showSettings = false },
-                            onWideApertureChange = viewModel::setWideApertureLock,
-                            onAutoBoostBrightnessChange = viewModel::setAutoBoostBrightness,
-                            onShowGridChange = viewModel::setShowGrid,
-                            onShowLevelerChange = viewModel::setShowLeveler,
-                            onSaveRawDngChange = viewModel::setSaveRawDng,
-                            onSaveOriginalWithBokehChange = viewModel::setSaveOriginalWithBokeh,
-                            onOpenHardwareProbe = { showProbeScreen = true }
-                        )
-                    }
+                        if (showColorSheet) {
+                            ColorGradingSheet(
+                                params = state.colorParams,
+                                onUpdate = viewModel::updateColorParams,
+                                onPickCubeLut = { lutPickerLauncher.launch(arrayOf("*/*")) },
+                                onClearCubeLut = viewModel::clearCubeLut,
+                                onDismiss = { showColorSheet = false }
+                            )
+                        }
 
-                    previewItem?.let { item ->
-                        QuickPreviewDialog(
-                            initialItem = item,
-                            onReapplyBokeh = viewModel::reapplyBokehInPreview,
-                            onDismiss = { previewItem = null },
-                            onDelete = viewModel::deleteCapturedItem
-                        )
+                        if (showVideoSettings) {
+                            VideoSettingsSheet(
+                                state = state,
+                                onSelectVideoQuality = viewModel::setVideoQuality,
+                                onSetStabilization = viewModel::setVideoStabilization,
+                                onSelectCodec = viewModel::setVideoCodec,
+                                onSelectBitrate = viewModel::setVideoBitrate,
+                                onSetTorch = viewModel::setTorchEnabled,
+                                onSetAudioEnabled = viewModel::setVideoAudioEnabled,
+                                onDismiss = { showVideoSettings = false }
+                            )
+                        }
+
+                        if (showSettings) {
+                            SettingsSheet(
+                                state = state,
+                                onDismiss = { showSettings = false },
+                                onWideApertureChange = viewModel::setWideApertureLock,
+                                onAutoBoostBrightnessChange = viewModel::setAutoBoostBrightness,
+                                onShowGridChange = viewModel::setShowGrid,
+                                onShowLevelerChange = viewModel::setShowLeveler,
+                                onSaveRawDngChange = viewModel::setSaveRawDng,
+                                onSaveOriginalWithBokehChange = viewModel::setSaveOriginalWithBokeh,
+                                onOpenHardwareProbe = { showProbeScreen = true }
+                            )
+                        }
+
+                        previewItem?.let { item ->
+                            QuickPreviewDialog(
+                                initialItem = item,
+                                onReapplyBokeh = viewModel::reapplyBokehInPreview,
+                                onDismiss = { previewItem = null },
+                                onDelete = viewModel::deleteCapturedItem
+                            )
+                        }
                     }
                 }
             }
