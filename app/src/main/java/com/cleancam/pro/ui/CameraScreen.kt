@@ -739,13 +739,13 @@ fun CameraScreen(
             }
         }
 
-        // 3. iPHONE-STYLE BOTTOM CONTROL DECK (Pure Black)
+        // 3. iPHONE-STYLE BOTTOM CONTROL DECK (Pure Black, raised slightly above gesture bar for easy tapping)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(CleanBlack)
-                .padding(top = 6.dp, bottom = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Zoom pills (0.5x | 1x | 2.5x | 3x) + Expandable semi-circular Zoom Dial
             ZoomWheelControl(
@@ -786,7 +786,7 @@ fun CameraScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 30.dp, vertical = 6.dp),
+                    .padding(horizontal = 30.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
