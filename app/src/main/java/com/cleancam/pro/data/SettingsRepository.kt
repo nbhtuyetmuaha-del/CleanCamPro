@@ -1,0 +1,148 @@
+package com.cleancam.pro.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.cleancam.pro.model.AspectRatioOption
+import com.cleancam.pro.model.BokehStrength
+import com.cleancam.pro.model.CameraMode
+import com.cleancam.pro.model.ColorGradingParams
+import com.cleancam.pro.model.ColorProfile
+import com.cleancam.pro.model.FlashMode
+import com.cleancam.pro.model.LensSlot
+import com.cleancam.pro.model.VideoQuality
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "cleancam_settings")
+
+data class PersistedSettings(
+    val mode: CameraMode = CameraMode.PRODUCT,
+    val lens: LensSlot = LensSlot.MAIN_1X,
+    val aspectRatio: AspectRatioOption = AspectRatioOption.RATIO_4_3,
+    val flashMode: FlashMode = FlashMode.OFF,
+    val bokehStrength: BokehStrength = BokehStrength.MEDIUM,
+    val colorProfile: ColorProfile = ColorProfile.CLEAN_NATURAL,
+    val exposureOffset: Float = 0.0f,
+    val shadowLift: Float = 0.22f,
+    val saturation: Float = 0.94f,
+    val redOrangeSaturation: Float = 0.92f,
+    val warmth: Float = 0.0f,
+    val lutIntensity: Float = 0.85f,
+    val lutUri: String? = null,
+    val lutName: String? = null,
+    val wideApertureLock: Boolean = true,
+    val autoBoostBrightness: Boolean = true,
+    val showGrid: Boolean = true,
+    val showLeveler: Boolean = true,
+    val saveRawDng: Boolean = false,
+    val saveOriginalWithBokeh: Boolean = true,
+    val videoQuality: VideoQuality = VideoQuality.UHD_30,
+    val kelvinManualEnabled: Boolean = false,
+    val kelvinValue: Int = 5200
+)
+
+class SettingsRepository(private val context: Context) {
+
+    private object Keys {
+        val MODE = stringPreferencesKey("mode")
+        val LENS = stringPreferencesKey("lens")
+        val ASPECT_RATIO = stringPreferencesKey("aspect_ratio")
+        val FLASH_MODE = stringPreferencesKey("flash_mode")
+        val BOKEH_STRENGTH = stringPreferencesKey("bokeh_strength")
+        val COLOR_PROFILE = stringPreferencesKey("color_profile")
+        val EXPOSURE_OFFSET = floatPreferencesKey("exposure_offset")
+        val SHADOW_LIFT = floatPreferencesKey("shadow_lift")
+        val SATURATION = floatPreferencesKey("saturation")
+        val RED_ORANGE_SATURATION = floatPreferencesKey("red_orange_saturation")
+        val WARMTH = floatPreferencesKey("warmth")
+        val LUT_INTENSITY = floatPreferencesKey("lut_intensity")
+        val LUT_URI = stringPreferencesKey("lut_uri")
+        val LUT_NAME = stringPreferencesKey("lut_name")
+        val WIDE_APERTURE_LOCK = booleanPreferencesKey("wide_aperture_lock")
+        val AUTO_BOOST_BRIGHTNESS = booleanPreferencesKey("auto_boost_brightness")
+        val SHOW_GRID = booleanPreferencesKey("show_grid")
+        val SHOW_LEVELER = booleanPreferencesKey("show_leveler")
+        val SAVE_RAW_DNG = booleanPreferencesKey("save_raw_dng")
+        val SAVE_ORIGINAL_BOKEH = booleanPreferencesKey("save_original_bokeh")
+        val VIDEO_QUALITY = stringPreferencesKey("video_quality")
+        val KELVIN_MANUAL = booleanPreferencesKey("kelvin_manual")
+        val KELVIN_VALUE = intPreferencesKey("kelvin_value")
+    }
+
+    val settingsFlow: Flow<PersistedSettings> = context.dataStore.data.map { prefs ->
+        PersistedSettings(
+            mode = enumValueOrDefault(prefs[Keys.MODE], CameraMode.PRODUCT),
+            lens = enumValueOrDefault(prefs[Keys.LENS], LensSlot.MAIN_1X),
+            aspectRatio = enumValueOrDefault(prefs[Keys.ASPECT_RATIO], AspectRatioOption.RATIO_4_3),
+            flashMode = enumValueOrDefault(prefs[Keys.FLASH_MODE], FlashMode.OFF),
+            bokehStrength = enumValueOrDefault(prefs[Keys.BOKEH_STRENGTH], BokehStrength.MEDIUM),
+            colorProfile = enumValueOrDefault(prefs[Keys.COLOR_PROFILE], ColorProfile.CLEAN_NATURAL),
+            exposureOffset = prefs[Keys.EXPOSURE_OFFSET] ?: 0.0f,
+            shadowLift = prefs[Keys.SHADOW_LIFT] ?: 0.22f,
+            saturation = prefs[Keys.SATURATION] ?: 0.94f,
+            redOrangeSaturation = prefs[Keys.RED_ORANGE_SATURATION] ?: 0.92f,
+            warmth = prefs[Keys.WARMTH] ?: 0.0f,
+            lutIntensity = prefs[Keys.LUT_INTENSITY] ?: 0.85f,
+            lutUri = prefs[Keys.LUT_URI],
+            lutName = prefs[Keys.LUT_NAME],
+            wideApertureLock = prefs[Keys.WIDE_APERTURE_LOCK] ?: true,
+            autoBoostBrightness = prefs[Keys.AUTO_BOOST_BRIGHTNESS] ?: true,
+            showGrid = prefs[Keys.SHOW_GRID] ?: true,
+            showLeveler = prefs[Keys.SHOW_LEVELER] ?: true,
+            saveRawDng = prefs[Keys.SAVE_RAW_DNG] ?: false,
+            saveOriginalWithBokeh = prefs[Keys.SAVE_ORIGINAL_BOKEH] ?: true,
+            videoQuality = enumValueOrDefault(prefs[Keys.VIDEO_QUALITY], VideoQuality.UHD_30),
+            kelvinManualEnabled = prefs[Keys.KELVIN_MANUAL] ?: false,
+            kelvinValue = prefs[Keys.KELVIN_VALUE] ?: 5200
+        )
+    }
+
+    suspend fun updateMode(mode: CameraMode) = edit { it[Keys.MODE] = mode.name }
+    suspend fun updateLens(lens: LensSlot) = edit { it[Keys.LENS] = lens.name }
+    suspend fun updateAspectRatio(ratio: AspectRatioOption) = edit { it[Keys.ASPECT_RATIO] = ratio.name }
+    suspend fun updateFlashMode(flash: FlashMode) = edit { it[Keys.FLASH_MODE] = flash.name }
+    suspend fun updateBokehStrength(strength: BokehStrength) = edit { it[Keys.BOKEH_STRENGTH] = strength.name }
+    suspend fun updateWideApertureLock(enabled: Boolean) = edit { it[Keys.WIDE_APERTURE_LOCK] = enabled }
+    suspend fun updateAutoBoostBrightness(enabled: Boolean) = edit { it[Keys.AUTO_BOOST_BRIGHTNESS] = enabled }
+    suspend fun updateShowGrid(enabled: Boolean) = edit { it[Keys.SHOW_GRID] = enabled }
+    suspend fun updateShowLeveler(enabled: Boolean) = edit { it[Keys.SHOW_LEVELER] = enabled }
+    suspend fun updateSaveRawDng(enabled: Boolean) = edit { it[Keys.SAVE_RAW_DNG] = enabled }
+    suspend fun updateSaveOriginalWithBokeh(enabled: Boolean) = edit { it[Keys.SAVE_ORIGINAL_BOKEH] = enabled }
+    suspend fun updateVideoQuality(quality: VideoQuality) = edit { it[Keys.VIDEO_QUALITY] = quality.name }
+    suspend fun updateKelvin(manual: Boolean, kelvin: Int) = edit {
+        it[Keys.KELVIN_MANUAL] = manual
+        it[Keys.KELVIN_VALUE] = kelvin
+    }
+
+    suspend fun updateColorParams(params: ColorGradingParams) = edit {
+        it[Keys.COLOR_PROFILE] = params.profile.name
+        it[Keys.EXPOSURE_OFFSET] = params.exposureOffset
+        it[Keys.SHADOW_LIFT] = params.shadowLift
+        it[Keys.SATURATION] = params.saturation
+        it[Keys.RED_ORANGE_SATURATION] = params.redOrangeSaturation
+        it[Keys.WARMTH] = params.warmth
+        it[Keys.LUT_INTENSITY] = params.lutIntensity
+        if (params.lutName != null) it[Keys.LUT_NAME] = params.lutName
+    }
+
+    suspend fun updateLutSelection(uri: String?, name: String?) = edit {
+        if (uri != null) it[Keys.LUT_URI] = uri else it.remove(Keys.LUT_URI)
+        if (name != null) it[Keys.LUT_NAME] = name else it.remove(Keys.LUT_NAME)
+    }
+
+    private suspend inline fun edit(crossinline block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        context.dataStore.edit { block(it) }
+    }
+
+    private inline fun <reified T : Enum<T>> enumValueOrDefault(raw: String?, default: T): T {
+        if (raw.isNullOrBlank()) return default
+        return runCatching { enumValueOf<T>(raw) }.getOrDefault(default)
+    }
+}
