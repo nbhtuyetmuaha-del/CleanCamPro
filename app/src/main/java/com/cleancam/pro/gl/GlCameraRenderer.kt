@@ -68,6 +68,7 @@ class GlCameraRenderer(
     private var uWarmthLoc = -1
     private var uProfileModeLoc = -1
     private var uFilterPresetLoc = -1
+    private var uPixelHdrPlusLoc = -1
     private var uLut3DLoc = -1
     private var uHasLutLoc = -1
     private var uLutSizeLoc = -1
@@ -201,6 +202,7 @@ class GlCameraRenderer(
         uWarmthLoc = GLES30.glGetUniformLocation(programId, "uWarmth")
         uProfileModeLoc = GLES30.glGetUniformLocation(programId, "uProfileMode")
         uFilterPresetLoc = GLES30.glGetUniformLocation(programId, "uFilterPreset")
+        uPixelHdrPlusLoc = GLES30.glGetUniformLocation(programId, "uPixelHdrPlus")
         uLut3DLoc = GLES30.glGetUniformLocation(programId, "uLut3D")
         uHasLutLoc = GLES30.glGetUniformLocation(programId, "uHasLut")
         uLutSizeLoc = GLES30.glGetUniformLocation(programId, "uLutSize")
@@ -338,6 +340,7 @@ class GlCameraRenderer(
         }
         GLES30.glUniform1i(uProfileModeLoc, profileIdx)
         GLES30.glUniform1i(uFilterPresetLoc, p.filterPreset.shaderId)
+        GLES30.glUniform1i(uPixelHdrPlusLoc, if (p.googleHdrPlusEnabled) 1 else 0)
         GLES30.glUniform1i(uHasLutLoc, if (hasLut) 1 else 0)
         GLES30.glUniform1f(uLutSizeLoc, lutSize.toFloat().coerceAtLeast(2f))
         GLES30.glUniform1f(uLutIntensityLoc, p.lutIntensity)

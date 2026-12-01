@@ -53,10 +53,18 @@ data class StillCaptureFrame(
     val isFront: Boolean
 )
 
+data class StillBurstFrame(
+    val frames: List<YuvFrameData>,
+    val metadata: CaptureMetadata,
+    val sensorOrientation: Int,
+    val isFront: Boolean
+)
+
 class Camera2Controller(
     private val context: Context,
     private val onCameraOpened: (LensMapping) -> Unit,
     private val onStillCaptured: (StillCaptureFrame) -> Unit,
+    private val onBurstCaptured: ((StillBurstFrame) -> Unit)? = null,
     private val onRawCaptured: ((ByteArray) -> Unit)? = null,
     private val onFocusAutoReleased: () -> Unit,
     private val onError: (String) -> Unit
@@ -95,6 +103,12 @@ class Camera2Controller(
     private val pendingCaptureMeta = ConcurrentLinkedDeque<TotalCaptureResult>()
     private var lastCaptureResult: TotalCaptureResult? = null
     private var autoFocusResetRunnable: Runnable? = null
+
+    private val burstLock = Any()
+    private var burstTargetCount = 0
+    private val burstFrames = mutableListOf<YuvFrameData>()
+    private var burstLensSnapshot: LensMapping? = null
+    private var burstTimeoutRunnable: Runnable? = null
 
     fun startBackgroundThreads() {
         if (cameraThread == null) {
@@ -204,7 +218,7 @@ class Camera2Controller(
             lens.maxStillSize.width,
             lens.maxStillSize.height,
             ImageFormat.YUV_420_888,
-            4
+            6
         ).apply {
             setOnImageAvailableListener({ reader ->
                 val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
@@ -359,6 +373,106 @@ class Camera2Controller(
         } catch (t: Throwable) {
             onError("Lỗi chụp ảnh: ${t.message}")
         }
+    }
+
+    /**
+     * Captures a 4-frame ZSL/bracketed burst for Google Pixel-style Multi-Frame HDR+ merging.
+     */
+    fun captureHdrPlusBurst(frameCount: Int = 4) {
+        val camera = cameraDevice ?: return
+        val session = captureSession ?: return
+        val stillSurface = stillImageReader?.surface ?: return
+        val handler = cameraHandler ?: return
+        val lens = currentLens ?: return
+
+        synchronized(burstLock) {
+            burstTimeoutRunnable?.let { handler.removeCallbacks(it) }
+            burstFrames.clear()
+            burstTargetCount = frameCount.coerceIn(2, 5)
+            burstLensSnapshot = lens
+        }
+
+        val timeoutTask = Runnable { flushBurstIfPending() }
+        synchronized(burstLock) { burstTimeoutRunnable = timeoutTask }
+        handler.postDelayed(timeoutTask, 1500L)
+
+        try {
+            // Base frame first (anchor), then underexposed (-2 EV steps) for highlights, then normal, then +2 EV steps for shadows
+            val evOffsets = if (aeLocked) intArrayOf(0, 0, 0, 0) else intArrayOf(0, -2, 0, 2)
+            val requests = ArrayList<CaptureRequest>(burstTargetCount)
+            for (i in 0 until burstTargetCount) {
+                val builder = if (lens.supportsZsl && evOffsets[i] == 0) {
+                    runCatching { camera.createCaptureRequest(CameraDevice.TEMPLATE_ZERO_SHUTTER_LAG) }
+                        .getOrElse { camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE) }
+                } else {
+                    camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
+                }
+                builder.addTarget(stillSurface)
+                if (i == 0) {
+                    rawImageReader?.surface?.let { if (saveRawDng) builder.addTarget(it) }
+                }
+                applyCommonControls(builder, isStillCapture = true)
+                val evTarget = (evIndex + evOffsets[i]).coerceIn(lens.aeRangeMin, lens.aeRangeMax)
+                builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, evTarget)
+                requests.add(builder.build())
+            }
+
+            session.captureBurst(requests, object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureCompleted(
+                    session: CameraCaptureSession,
+                    request: CaptureRequest,
+                    result: TotalCaptureResult
+                ) {
+                    lastCaptureResult = result
+                    pendingCaptureMeta.addLast(result)
+                    while (pendingCaptureMeta.size > 8) {
+                        pendingCaptureMeta.pollFirst()
+                    }
+                }
+            }, handler)
+        } catch (t: Throwable) {
+            synchronized(burstLock) {
+                burstTimeoutRunnable?.let { handler.removeCallbacks(it) }
+                burstTargetCount = 0
+                burstFrames.clear()
+            }
+            onError("Lỗi chụp đa khung HDR+: ${t.message}")
+        }
+    }
+
+    private fun flushBurstIfPending() {
+        val framesCopy: List<YuvFrameData>
+        val lensSnap: LensMapping?
+        synchronized(burstLock) {
+            if (burstTargetCount <= 0 || burstFrames.isEmpty()) {
+                burstTargetCount = 0
+                burstFrames.clear()
+                return
+            }
+            framesCopy = burstFrames.toList()
+            lensSnap = burstLensSnapshot
+            burstTargetCount = 0
+            burstFrames.clear()
+            burstTimeoutRunnable = null
+        }
+        val lens = lensSnap ?: currentLens ?: return
+        val result = pendingCaptureMeta.pollLast() ?: lastCaptureResult
+        val meta = CaptureMetadata(
+            focalLengthMm = result?.get(CaptureResult.LENS_FOCAL_LENGTH) ?: lens.focalLengthMm,
+            aperture = result?.get(CaptureResult.LENS_APERTURE) ?: lens.apertures.minOrNull(),
+            exposureTimeNs = result?.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+            iso = result?.get(CaptureResult.SENSOR_SENSITIVITY),
+            modeLabel = "${currentMode.label} HDR+",
+            lensLabel = lens.slot.label
+        )
+        onBurstCaptured?.invoke(
+            StillBurstFrame(
+                frames = framesCopy,
+                metadata = meta,
+                sensorOrientation = lens.sensorOrientation,
+                isFront = (lens.slot == LensSlot.FRONT)
+            )
+        )
     }
 
     fun triggerTouchFocus(normX: Float, normY: Float, autoReleaseAfterMs: Long = 0L) {
@@ -550,6 +664,27 @@ class Camera2Controller(
     private fun processYuvImageToBitmap(image: Image, lens: LensMapping) {
         try {
             val yuvData = extractCompactYuv420(image)
+
+            var shouldDispatchBurst = false
+            var isBurstMode = false
+            synchronized(burstLock) {
+                if (burstTargetCount > 0) {
+                    isBurstMode = true
+                    burstFrames.add(yuvData)
+                    if (burstFrames.size >= burstTargetCount) {
+                        burstTimeoutRunnable?.let { cameraHandler?.removeCallbacks(it) }
+                        shouldDispatchBurst = true
+                    }
+                }
+            }
+            if (shouldDispatchBurst) {
+                flushBurstIfPending()
+                return
+            }
+            if (isBurstMode) {
+                return
+            }
+
             val result = pendingCaptureMeta.pollLast() ?: lastCaptureResult
             val meta = CaptureMetadata(
                 focalLengthMm = result?.get(CaptureResult.LENS_FOCAL_LENGTH) ?: lens.focalLengthMm,

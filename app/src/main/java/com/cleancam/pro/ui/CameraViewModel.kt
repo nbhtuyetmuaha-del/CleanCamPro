@@ -17,7 +17,10 @@ import com.cleancam.pro.ai.SalientBokehEngine
 import com.cleancam.pro.ai.SalientMaskResult
 import com.cleancam.pro.camera.Camera2Controller
 import com.cleancam.pro.camera.CameraHardwareProbe
+import com.cleancam.pro.camera.PixelHdrPlusProcessor
+import com.cleancam.pro.camera.StillBurstFrame
 import com.cleancam.pro.camera.StillCaptureFrame
+import com.cleancam.pro.camera.YuvFrameData
 import com.cleancam.pro.data.CaptureMetadata
 import com.cleancam.pro.data.MediaSaver
 import com.cleancam.pro.data.SettingsRepository
@@ -133,6 +136,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             }
         },
         onStillCaptured = { frame -> handleStillCapturedAsync(frame) },
+        onBurstCaptured = { burst -> handleBurstCapturedAsync(burst) },
         onRawCaptured = { bytes ->
             stillExecutor.execute { mediaSaver.saveRawDng(bytes) }
         },
@@ -148,6 +152,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
             val color = ColorGradingParams(
                 profile = saved.colorProfile,
                 filterPreset = saved.filterPreset,
+                googleHdrPlusEnabled = saved.googleHdrPlusEnabled,
                 exposureOffset = saved.exposureOffset,
                 shadowLift = saved.shadowLift,
                 saturation = saved.saturation,
@@ -169,6 +174,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     flashMode = saved.flashMode,
                     bokehStrength = saved.bokehStrength,
                     colorParams = color,
+                    googleHdrPlusEnabled = saved.googleHdrPlusEnabled,
                     wideApertureLock = saved.wideApertureLock,
                     selectedPhysicalAperture = saved.selectedPhysicalAperture.takeIf { it > 0f },
                     autoBoostScreenBrightness = saved.autoBoostBrightness,
@@ -592,6 +598,22 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
         updateColorParams(updated)
     }
 
+    fun setGoogleHdrPlusEnabled(enabled: Boolean) {
+        val updatedColor = _uiState.value.colorParams.copy(googleHdrPlusEnabled = enabled)
+        glRenderer.updateColorParams(updatedColor)
+        _uiState.update {
+            it.copy(
+                googleHdrPlusEnabled = enabled,
+                colorParams = updatedColor
+            )
+        }
+        viewModelScope.launch {
+            settingsRepo.updateGoogleHdrPlus(enabled)
+            settingsRepo.updateColorParams(updatedColor)
+        }
+        showBanner(if (enabled) "Đã bật Google HDR+ (đa khung 4x)" else "Đã tắt Google HDR+")
+    }
+
     fun updateColorParams(params: ColorGradingParams) {
         glRenderer.updateColorParams(params)
         _uiState.update { it.copy(colorParams = params) }
@@ -707,10 +729,18 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     delay(1000)
                 }
                 _uiState.update { it.copy(countdownRemainingSec = 0, processingCount = it.processingCount + 1) }
-                cameraController.captureStill()
+                triggerPhotoCapture()
             }
         } else {
             _uiState.update { it.copy(processingCount = it.processingCount + 1) }
+            triggerPhotoCapture()
+        }
+    }
+
+    private fun triggerPhotoCapture() {
+        if (_uiState.value.googleHdrPlusEnabled) {
+            cameraController.captureHdrPlusBurst(4)
+        } else {
             cameraController.captureStill()
         }
     }
@@ -785,67 +815,97 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
     private fun handleStillCapturedAsync(frame: StillCaptureFrame) {
         val snapshot = _uiState.value
         stillExecutor.execute {
-            var baseBitmap: Bitmap? = null
-            var bokehBitmap: Bitmap? = null
-            try {
-                baseBitmap = stillGpuProcessor.processYuvToBitmap(
-                    yuv = frame.yuvData,
-                    sensorOrientation = frame.sensorOrientation,
-                    isFront = frame.isFront,
-                    aspectRatio = snapshot.aspectRatio,
-                    colorParams = snapshot.colorParams
-                )
+            processYuvAndSave(
+                yuv = frame.yuvData,
+                metadata = frame.metadata,
+                sensorOrientation = frame.sensorOrientation,
+                isFront = frame.isFront,
+                snapshot = snapshot
+            )
+        }
+    }
 
-                val shouldRunBokeh = (snapshot.mode == CameraMode.PRODUCT || snapshot.mode == CameraMode.PORTRAIT) &&
-                    snapshot.bokehStrength != BokehStrength.OFF
+    private fun handleBurstCapturedAsync(burst: StillBurstFrame) {
+        val snapshot = _uiState.value
+        stillExecutor.execute {
+            val merged = PixelHdrPlusProcessor.mergeBurst(burst.frames)
+            processYuvAndSave(
+                yuv = merged,
+                metadata = burst.metadata,
+                sensorOrientation = burst.sensorOrientation,
+                isFront = burst.isFront,
+                snapshot = snapshot
+            )
+        }
+    }
 
-                if (shouldRunBokeh) {
-                    val originalSaved = if (snapshot.saveOriginalWithBokeh) {
-                        mediaSaver.saveBitmapAsJpeg(baseBitmap, frame.metadata, suffix = "_ORIG")
-                    } else null
+    private fun processYuvAndSave(
+        yuv: YuvFrameData,
+        metadata: CaptureMetadata,
+        sensorOrientation: Int,
+        isFront: Boolean,
+        snapshot: CameraUiState
+    ) {
+        var baseBitmap: Bitmap? = null
+        var bokehBitmap: Bitmap? = null
+        try {
+            baseBitmap = stillGpuProcessor.processYuvToBitmap(
+                yuv = yuv,
+                sensorOrientation = sensorOrientation,
+                isFront = isFront,
+                aspectRatio = snapshot.aspectRatio,
+                colorParams = snapshot.colorParams
+            )
 
-                    val mask = bokehEngine.segmentForeground(baseBitmap, snapshot.focusPointNormalized)
-                    originalSaved?.first?.let { maskCache.put(it.toString(), mask) }
+            val shouldRunBokeh = (snapshot.mode == CameraMode.PRODUCT || snapshot.mode == CameraMode.PORTRAIT) &&
+                snapshot.bokehStrength != BokehStrength.OFF
 
-                    bokehBitmap = lensBokehRenderer.applyLensBokeh(baseBitmap, mask, snapshot.bokehStrength)
-                    val bokehSaved = mediaSaver.saveBitmapAsJpeg(bokehBitmap, frame.metadata, suffix = "_BOKEH")
+            if (shouldRunBokeh) {
+                val originalSaved = if (snapshot.saveOriginalWithBokeh) {
+                    mediaSaver.saveBitmapAsJpeg(baseBitmap, metadata, suffix = "_ORIG")
+                } else null
 
-                    if (bokehSaved != null) {
-                        _uiState.update {
-                            it.copy(
-                                lastCaptured = CapturedMediaItem(
-                                    uri = bokehSaved.first,
-                                    displayName = bokehSaved.second,
-                                    originalUri = originalSaved?.first,
-                                    bokehApplied = true,
-                                    bokehStrength = snapshot.bokehStrength
-                                )
+                val mask = bokehEngine.segmentForeground(baseBitmap, snapshot.focusPointNormalized)
+                originalSaved?.first?.let { maskCache.put(it.toString(), mask) }
+
+                bokehBitmap = lensBokehRenderer.applyLensBokeh(baseBitmap, mask, snapshot.bokehStrength)
+                val bokehSaved = mediaSaver.saveBitmapAsJpeg(bokehBitmap, metadata, suffix = "_BOKEH")
+
+                if (bokehSaved != null) {
+                    _uiState.update {
+                        it.copy(
+                            lastCaptured = CapturedMediaItem(
+                                uri = bokehSaved.first,
+                                displayName = bokehSaved.second,
+                                originalUri = originalSaved?.first,
+                                bokehApplied = true,
+                                bokehStrength = snapshot.bokehStrength
                             )
-                        }
+                        )
+                    }
+                }
+            } else {
+                val saved = mediaSaver.saveBitmapAsJpeg(baseBitmap, metadata)
+                if (saved != null) {
+                    _uiState.update {
+                        it.copy(
+                            lastCaptured = CapturedMediaItem(
+                                uri = saved.first,
+                                displayName = saved.second
+                            )
+                        )
                     }
                 } else {
-                    val saved = mediaSaver.saveBitmapAsJpeg(baseBitmap, frame.metadata)
-                    if (saved != null) {
-                        _uiState.update {
-                            it.copy(
-                                lastCaptured = CapturedMediaItem(
-                                    uri = saved.first,
-                                    displayName = saved.second
-                                )
-                            )
-                        }
-                    } else {
-                        showBanner("Lỗi lưu ảnh vào DCIM/CleanCam")
-                    }
+                    showBanner("Lỗi lưu ảnh vào DCIM/CleanCam")
                 }
-            } catch (t: Throwable) {
-                showBanner("Lỗi xử lý ảnh: ${t.message}")
-            } finally {
-                baseBitmap?.recycle()
-                bokehBitmap?.recycle()
-                _uiState.update {
-                    it.copy(processingCount = (it.processingCount - 1).coerceAtLeast(0))
-                }
+            }
+        } catch (t: Throwable) {
+            showBanner("Lỗi xử lý ảnh: ${t.message}")
+        } finally {
+            baseBitmap?.recycle()
+            bokehBitmap?.recycle()
+            _uiState.update {
+                it.copy(processingCount = (it.processingCount - 1).coerceAtLeast(0))
             }
         }
     }

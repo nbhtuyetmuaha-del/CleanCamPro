@@ -43,6 +43,7 @@ fun SettingsSheet(
     onShowLevelerChange: (Boolean) -> Unit,
     onSaveRawDngChange: (Boolean) -> Unit,
     onSaveOriginalWithBokehChange: (Boolean) -> Unit,
+    onGoogleHdrPlusChange: (Boolean) -> Unit,
     onOpenHardwareProbe: () -> Unit
 ) {
     ModalBottomSheet(
@@ -103,6 +104,13 @@ fun SettingsSheet(
                 subtitle = "Giữ cả ảnh gốc không xóa phông để chỉnh lại độ mờ sau",
                 checked = state.saveOriginalWithBokeh,
                 onCheckedChange = onSaveOriginalWithBokehChange
+            )
+
+            SettingSwitchRow(
+                title = "Google HDR+ (Pixel đa khung)",
+                subtitle = "Chụp 4 khung liên tiếp, khử bóng ma & cân bằng vùng sáng/tối kiểu Pixel",
+                checked = state.googleHdrPlusEnabled,
+                onCheckedChange = onGoogleHdrPlusChange
             )
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.1f))

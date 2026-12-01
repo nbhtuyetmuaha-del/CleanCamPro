@@ -93,6 +93,7 @@ enum class VideoBitrateQuality(val label: String, val multiplier: Float) {
 data class ColorGradingParams(
     val profile: ColorProfile = ColorProfile.CLEAN_NATURAL,
     val filterPreset: ColorFilterPreset = ColorFilterPreset.ORIGINAL,
+    val googleHdrPlusEnabled: Boolean = false,
     val exposureOffset: Float = 0.0f,
     val shadowLift: Float = 0.22f,
     val saturation: Float = 0.94f,
@@ -188,6 +189,7 @@ data class CameraUiState(
     val flashMode: FlashMode = FlashMode.OFF,
     val bokehStrength: BokehStrength = BokehStrength.MEDIUM,
     val colorParams: ColorGradingParams = ColorGradingParams(),
+    val googleHdrPlusEnabled: Boolean = false,
     val aeLocked: Boolean = false,
     val awbLocked: Boolean = false,
     val evIndex: Int = 0,

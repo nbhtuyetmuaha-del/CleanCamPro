@@ -136,6 +136,7 @@ fun CameraScreen(
     onSelectBokehStrength: (BokehStrength) -> Unit,
     onSelectFilterPreset: (ColorFilterPreset) -> Unit,
     onToggleAeWbLock: () -> Unit,
+    onToggleGoogleHdrPlus: () -> Unit,
     onTapToFocus: (Float, Float) -> Unit,
     onLongPressFocusLock: (Float, Float) -> Unit,
     onEvChange: (Int) -> Unit,
@@ -277,6 +278,29 @@ fun CameraScreen(
                                     modifier = Modifier
                                         .size(18.dp)
                                         .clickable { onToggleAeWbLock() }
+                                )
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (state.googleHdrPlusEnabled) IosYellow.copy(alpha = 0.22f) else GlassPillFill)
+                                    .border(
+                                        width = 0.8.dp,
+                                        color = if (state.googleHdrPlusEnabled) IosYellow else GlassPillBorder,
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleGoogleHdrPlus()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "HDR+",
+                                    color = if (state.googleHdrPlusEnabled) IosYellow else Color.White.copy(alpha = 0.72f),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -985,6 +1009,7 @@ fun CameraScreen(
                 },
                 onToggleGrid = onToggleGrid,
                 onToggleAeWbLock = onToggleAeWbLock,
+                onToggleGoogleHdrPlus = onToggleGoogleHdrPlus,
                 onToggleKelvin = {
                     showControlCard = false
                     showKelvinBar = !showKelvinBar
@@ -1112,6 +1137,7 @@ private fun LiquidGlassControlCard(
     onToggleFilter: () -> Unit,
     onToggleGrid: () -> Unit,
     onToggleAeWbLock: () -> Unit,
+    onToggleGoogleHdrPlus: () -> Unit,
     onToggleKelvin: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenVideoSettings: () -> Unit
@@ -1229,6 +1255,49 @@ private fun LiquidGlassControlCard(
                         active = false,
                         onClick = onOpenSettings
                     )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (state.googleHdrPlusEnabled) IosYellow.copy(alpha = 0.18f)
+                            else Color(0x1CFFFFFF)
+                        )
+                        .border(
+                            width = 0.9.dp,
+                            color = if (state.googleHdrPlusEnabled) IosYellow else GlassPillBorder,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .clickable { onToggleGoogleHdrPlus() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "GOOGLE HDR+ (PIXEL ĐA KHUNG)",
+                                color = if (state.googleHdrPlusEnabled) IosYellow else Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Chụp 4 khung khử rung & kéo chi tiết vùng sáng/tối",
+                                color = Color.White.copy(alpha = 0.65f),
+                                fontSize = 10.sp
+                            )
+                        }
+                        Text(
+                            text = if (state.googleHdrPlusEnabled) "BẬT" else "TẮT",
+                            color = if (state.googleHdrPlusEnabled) IosYellow else Color.White.copy(alpha = 0.72f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
         }

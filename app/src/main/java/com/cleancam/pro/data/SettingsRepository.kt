@@ -35,6 +35,7 @@ data class PersistedSettings(
     val bokehStrength: BokehStrength = BokehStrength.MEDIUM,
     val colorProfile: ColorProfile = ColorProfile.CLEAN_NATURAL,
     val filterPreset: ColorFilterPreset = ColorFilterPreset.ORIGINAL,
+    val googleHdrPlusEnabled: Boolean = false,
     val exposureOffset: Float = 0.0f,
     val shadowLift: Float = 0.22f,
     val saturation: Float = 0.94f,
@@ -70,6 +71,7 @@ class SettingsRepository(private val context: Context) {
         val BOKEH_STRENGTH = stringPreferencesKey("bokeh_strength")
         val COLOR_PROFILE = stringPreferencesKey("color_profile")
         val FILTER_PRESET = stringPreferencesKey("filter_preset")
+        val GOOGLE_HDR_PLUS = booleanPreferencesKey("google_hdr_plus")
         val EXPOSURE_OFFSET = floatPreferencesKey("exposure_offset")
         val SHADOW_LIFT = floatPreferencesKey("shadow_lift")
         val SATURATION = floatPreferencesKey("saturation")
@@ -104,6 +106,7 @@ class SettingsRepository(private val context: Context) {
             bokehStrength = enumValueOrDefault(prefs[Keys.BOKEH_STRENGTH], BokehStrength.MEDIUM),
             colorProfile = enumValueOrDefault(prefs[Keys.COLOR_PROFILE], ColorProfile.CLEAN_NATURAL),
             filterPreset = enumValueOrDefault(prefs[Keys.FILTER_PRESET], ColorFilterPreset.ORIGINAL),
+            googleHdrPlusEnabled = prefs[Keys.GOOGLE_HDR_PLUS] ?: false,
             exposureOffset = prefs[Keys.EXPOSURE_OFFSET] ?: 0.0f,
             shadowLift = prefs[Keys.SHADOW_LIFT] ?: 0.22f,
             saturation = prefs[Keys.SATURATION] ?: 0.94f,
@@ -147,6 +150,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun updateVideoCodec(codec: VideoCodecOption) = edit { it[Keys.VIDEO_CODEC] = codec.name }
     suspend fun updateVideoBitrate(bitrate: VideoBitrateQuality) = edit { it[Keys.VIDEO_BITRATE] = bitrate.name }
     suspend fun updateVideoAudio(enabled: Boolean) = edit { it[Keys.VIDEO_AUDIO] = enabled }
+    suspend fun updateGoogleHdrPlus(enabled: Boolean) = edit { it[Keys.GOOGLE_HDR_PLUS] = enabled }
     suspend fun updateKelvin(manual: Boolean, kelvin: Int) = edit {
         it[Keys.KELVIN_MANUAL] = manual
         it[Keys.KELVIN_VALUE] = kelvin

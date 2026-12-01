@@ -148,6 +148,7 @@ class MainActivity : ComponentActivity() {
                             onSelectBokehStrength = viewModel::setBokehStrength,
                             onSelectFilterPreset = viewModel::selectFilterPreset,
                             onToggleAeWbLock = viewModel::toggleAeWbLock,
+                            onToggleGoogleHdrPlus = { viewModel.setGoogleHdrPlusEnabled(!state.googleHdrPlusEnabled) },
                             onTapToFocus = viewModel::onTapToFocus,
                             onLongPressFocusLock = viewModel::onLongPressFocusLock,
                             onEvChange = viewModel::setEvIndex,
@@ -195,6 +196,7 @@ class MainActivity : ComponentActivity() {
                                 onShowLevelerChange = viewModel::setShowLeveler,
                                 onSaveRawDngChange = viewModel::setSaveRawDng,
                                 onSaveOriginalWithBokehChange = viewModel::setSaveOriginalWithBokeh,
+                                onGoogleHdrPlusChange = viewModel::setGoogleHdrPlusEnabled,
                                 onOpenHardwareProbe = { showProbeScreen = true }
                             )
                         }

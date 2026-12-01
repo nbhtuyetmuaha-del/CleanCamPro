@@ -58,6 +58,7 @@ uniform float uRedOrangeSat;
 uniform float uWarmth;
 uniform int uProfileMode;   // 0: CleanNatural, 1: PortraitSkin, 2: NeutralFlat, 3: CustomLUT
 uniform int uFilterPreset;  // 0: Original, 1..3: Leica, 4..8: iPhone
+uniform int uPixelHdrPlus;  // 0: Off, 1: Google Pixel-style Tone Mapping + Highlight Rolloff + Micro-Contrast
 uniform highp sampler3D uLut3D;
 uniform int uHasLut;
 uniform float uLutSize;
@@ -198,9 +199,31 @@ vec3 applyFilterPreset(vec3 rgb, vec2 screenUv, int preset) {
     return rgb;
 }
 
+vec3 applyPixelHdrTone(vec3 rgb) {
+    // Google Pixel-style dynamic range tone mapping:
+    // 1) Crisp deep contrast + clean lifted shadows without muddying blacks
+    float luma = dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+    float shadowLift = 1.0 + 0.24 * pow(1.0 - smoothstep(0.0, 0.45, luma), 1.8) * smoothstep(0.0, 0.03, luma);
+    rgb = clamp(rgb * shadowLift, 0.0, 1.0);
+
+    // 2) Soft highlight shoulder compression above 0.75 so bright phone backs & skies keep detail
+    vec3 over = max(rgb - 0.75, vec3(0.0));
+    rgb = min(rgb, 0.75) + over / (1.0 + over * 2.2);
+
+    // 3) Subtle Pixel cool-neutral white point & punchy micro-contrast S-curve
+    rgb = applySCurveContrast(rgb, 0.22);
+    rgb.r = clamp(rgb.r * 0.992, 0.0, 1.0);
+    rgb.b = clamp(rgb.b * 1.012, 0.0, 1.0);
+    return clamp(rgb, 0.0, 1.0);
+}
+
 vec3 applyCleanColorPipeline(vec3 rgb, vec2 screenUv) {
     rgb = clamp(rgb * exp2(uExposureOffset), 0.0, 1.0);
     rgb = applyShadowLiftCurve(rgb, uShadowLift);
+
+    if (uPixelHdrPlus == 1) {
+        rgb = applyPixelHdrTone(rgb);
+    }
 
     if (abs(uWarmth) > 0.001) {
         rgb.r = clamp(rgb.r + uWarmth * 0.06, 0.0, 1.0);
@@ -255,6 +278,18 @@ out vec4 fragColor;
 $COLOR_SCIENCE_FUNCTIONS
 void main() {
     float y = texture(uTexY, vTexCoord).r;
+    if (uPixelHdrPlus == 1) {
+        vec2 ts = vec2(1.0) / vec2(textureSize(uTexY, 0));
+        float yAvg = (
+            texture(uTexY, vTexCoord + vec2(ts.x * 2.0, 0.0)).r +
+            texture(uTexY, vTexCoord - vec2(ts.x * 2.0, 0.0)).r +
+            texture(uTexY, vTexCoord + vec2(0.0, ts.y * 2.0)).r +
+            texture(uTexY, vTexCoord - vec2(0.0, ts.y * 2.0)).r
+        ) * 0.25;
+        // Pixel Clarity: enhance crisp micro-contrast without edge haloing
+        float detail = clamp(y - yAvg, -0.08, 0.08);
+        y = clamp(y + detail * 0.35, 0.0, 1.0);
+    }
     float u = texture(uTexU, vTexCoord).r - 0.5;
     float v = texture(uTexV, vTexCoord).r - 0.5;
     vec3 rgb;
