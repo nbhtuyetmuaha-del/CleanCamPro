@@ -4,7 +4,7 @@ import android.net.Uri
 import android.util.Size
 
 enum class CameraMode(val label: String) {
-    PRODUCT("Sản phẩm"),
+    PRODUCT("Khẩu độ"),
     PORTRAIT("Chân dung"),
     PHOTO("Ảnh"),
     VIDEO("Video")

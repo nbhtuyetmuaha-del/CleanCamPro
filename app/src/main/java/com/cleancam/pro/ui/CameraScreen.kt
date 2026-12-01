@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,9 +37,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.Cameraswitch
@@ -48,8 +52,6 @@ import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.Highlight
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
@@ -76,6 +78,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -85,6 +88,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -109,6 +113,10 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private val GlassPillFill = Color(0x471E1E22)
+private val GlassPillBorder = Color(0x33FFFFFF)
+private val GlassCardBg = Color(0xE6222226)
 
 @Composable
 fun CameraScreen(
@@ -143,12 +151,14 @@ fun CameraScreen(
 ) {
     val haptics = LocalHapticFeedback.current
     var shutterFlash by remember { mutableStateOf(false) }
-    var showChevronDrawer by remember { mutableStateOf(false) }
+    var showControlCard by remember { mutableStateOf(false) }
     var showEvSlider by remember { mutableStateOf(false) }
     var showFilterStrip by remember { mutableStateOf(false) }
     var showApertureMenu by remember { mutableStateOf(false) }
     var showKelvinBar by remember { mutableStateOf(false) }
     var verticalEvDragAccum by remember { mutableFloatStateOf(0f) }
+
+    val isVideo = state.mode == CameraMode.VIDEO
 
     LaunchedEffect(state.statusBanner) {
         if (state.statusBanner != null) {
@@ -164,673 +174,512 @@ fun CameraScreen(
         }
     }
 
-    Column(
+    val lensApertures = state.currentLensMapping?.apertures ?: emptyList()
+    val activePhysicalAperture = state.selectedPhysicalAperture?.takeIf { ap ->
+        lensApertures.any { abs(it - ap) < 0.05f }
+    } ?: lensApertures.minOrNull()
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(CleanBlack)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        // 1. iPHONE-STYLE TOP BAR
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .background(CleanBlack)
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(CleanBadgeBg)
-                        .clickable { onCycleFlash() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    val icon = when (state.flashMode) {
-                        FlashMode.OFF -> Icons.Default.FlashOff
-                        FlashMode.AUTO -> Icons.Default.FlashAuto
-                        FlashMode.ON -> Icons.Default.FlashOn
-                        FlashMode.TORCH -> Icons.Default.Highlight
-                    }
-                    Icon(
-                        icon,
-                        contentDescription = "Flash",
-                        tint = if (state.flashMode == FlashMode.OFF) Color.White else IosYellow,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                if (state.isRecording) {
-                    val mins = state.recordingDurationSec / 60
-                    val secs = state.recordingDurationSec % 60
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (state.isRecordingPaused) IosYellow else Color(0xFFEF4444))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            text = String.format("%02d:%02d", mins, secs),
-                            color = if (state.isRecordingPaused) Color.Black else Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                } else if (state.colorParams.filterPreset != ColorFilterPreset.ORIGINAL) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(CleanBadgeBg)
-                            .clickable { showFilterStrip = !showFilterStrip }
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            state.colorParams.filterPreset.label,
-                            color = IosYellow,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-
-            // Center Chevron ^ drawer toggle
-            Box(
+        Column(modifier = Modifier.fillMaxSize()) {
+            // VIEWFINDER + FLOATING CONTROLS STAGE
+            BoxWithConstraints(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(if (showChevronDrawer) IosYellow.copy(alpha = 0.22f) else CleanBadgeBg)
-                    .clickable {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        showChevronDrawer = !showChevronDrawer
-                    },
-                contentAlignment = Alignment.Center
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(CleanBlack)
             ) {
-                Icon(
-                    imageVector = if (showChevronDrawer) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
-                    contentDescription = "Mở ngăn điều khiển",
-                    tint = if (showChevronDrawer) IosYellow else Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+                val stageW = maxWidth
+                val stageH = maxHeight
 
-            // Right: Video quick HD/4K + 30/60 OR Settings
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (state.mode == CameraMode.VIDEO) {
-                    TopBadgePill(
-                        text = state.videoQuality.resBadge,
-                        active = state.videoQuality.width >= 3840,
-                        onClick = onToggleVideoResolution
-                    )
-                    TopBadgePill(
-                        text = state.videoQuality.fpsBadge,
-                        active = state.videoQuality.fps >= 60,
-                        onClick = onToggleVideoFps
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(CleanBadgeBg)
-                            .clickable { onOpenVideoSettings() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Tune, contentDescription = "Cài đặt Video", tint = Color.White, modifier = Modifier.size(17.dp))
-                    }
+                // In Video mode: immersive 9:16 viewfinder filling all the way down to the bottom Mode Pill bar!
+                // In Photo / Khẩu độ / Portrait: clean top bar + aspect-exact preview + shutter row below preview
+                val topHeaderH = if (isVideo) 0.dp else 44.dp
+                val bottomShutterReserve = if (isVideo) 0.dp else 94.dp
+                val availPreviewH = (stageH - topHeaderH - bottomShutterReserve).coerceAtLeast(240.dp)
+                val viewAspect = if (isVideo) {
+                    9f / 16f
                 } else {
-                    if (state.timerOption != TimerOption.OFF) {
-                        TopBadgePill(
-                            text = state.timerOption.label,
-                            active = true,
-                            onClick = onCycleTimer
-                        )
-                    }
-                    Box(
+                    state.aspectRatio.widthRatio.toFloat() / state.aspectRatio.heightRatio.toFloat()
+                }
+
+                val fitW: androidx.compose.ui.unit.Dp
+                val fitH: androidx.compose.ui.unit.Dp
+                if (isVideo) {
+                    // Fill immersive video stage cleanly
+                    fitW = stageW
+                    fitH = stageH
+                } else {
+                    fitW = min(stageW.value, availPreviewH.value * viewAspect).dp
+                    fitH = (fitW.value / viewAspect).dp
+                }
+
+                // Non-video Top Header (iPhone minimal centered icons + left Settings/Edit pill)
+                if (!isVideo) {
+                    Row(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(CleanBadgeBg)
-                            .clickable { onOpenSettings() },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .height(topHeaderH)
+                            .padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Settings, contentDescription = "Cài đặt", tint = Color.White, modifier = Modifier.size(18.dp))
+                        // Left compact Settings pill (like iPhone "Edit" pill)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(GlassPillFill)
+                                .border(0.8.dp, GlassPillBorder, CircleShape)
+                                .clickable { onOpenSettings() }
+                                .padding(horizontal = 12.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("Cài đặt", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        }
+
+                        // Center iPhone status cluster (Flash, Filter, AE/WB Lock)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val flashIcon = when (state.flashMode) {
+                                FlashMode.OFF -> Icons.Default.FlashOff
+                                FlashMode.AUTO -> Icons.Default.FlashAuto
+                                FlashMode.ON -> Icons.Default.FlashOn
+                                FlashMode.TORCH -> Icons.Default.Highlight
+                            }
+                            Icon(
+                                imageVector = flashIcon,
+                                contentDescription = "Flash",
+                                tint = if (state.flashMode == FlashMode.OFF) Color.White.copy(alpha = 0.75f) else IosYellow,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable { onCycleFlash() }
+                            )
+
+                            if (state.colorParams.filterPreset != ColorFilterPreset.ORIGINAL) {
+                                Icon(
+                                    imageVector = Icons.Default.FilterVintage,
+                                    contentDescription = "Bộ lọc",
+                                    tint = IosYellow,
+                                    modifier = Modifier
+                                        .size(19.dp)
+                                        .clickable { showFilterStrip = !showFilterStrip }
+                                )
+                            }
+
+                            if (state.aeLocked || state.awbLocked) {
+                                Icon(
+                                    imageVector = Icons.Default.Lock,
+                                    contentDescription = "AE/WB Lock",
+                                    tint = IosYellow,
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clickable { onToggleAeWbLock() }
+                                )
+                            }
+                        }
+
+                        // Right Timer badge or LUT quick button
+                        if (state.timerOption != TimerOption.OFF) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(IosYellow.copy(alpha = 0.2f))
+                                    .border(0.8.dp, IosYellow, CircleShape)
+                                    .clickable { onCycleTimer() }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text(state.timerOption.label, color = IosYellow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "Màu sắc & LUT",
+                                tint = Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable { onOpenColorSheet() }
+                            )
+                        }
                     }
                 }
-            }
-        }
 
-        // 2. VIEWFINDER + FLUSH ZOOM/MODE + CENTERED SHUTTER ZONE
-        BoxWithConstraints(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(CleanBlack)
-        ) {
-            val viewAspect = if (state.mode == CameraMode.VIDEO) {
-                9f / 16f
-            } else {
-                state.aspectRatio.widthRatio.toFloat() / state.aspectRatio.heightRatio.toFloat()
-            }
-
-            // Reserve space for Zoom + Modes + Shutter Row so preview never crowds controls
-            val minControlDeckHeight = 166.dp
-            val maxPreviewH = (maxHeight - minControlDeckHeight).coerceAtLeast(220.dp)
-            val fitW = min(maxWidth.value, maxPreviewH.value * viewAspect).dp
-            val fitH = (fitW.value / viewAspect).dp
-
-            val hasBottomPreviewOverlay = showFilterStrip || showEvSlider ||
-                (state.mode == CameraMode.PORTRAIT) ||
-                (state.mode == CameraMode.PHOTO && showKelvinBar)
-            val apertureBottomOffset by animateDpAsState(
-                targetValue = if (hasBottomPreviewOverlay) 96.dp else 10.dp,
-                label = "ApertureOffset"
-            )
-
-            val lensApertures = state.currentLensMapping?.apertures ?: emptyList()
-            val activePhysicalAperture = state.selectedPhysicalAperture?.takeIf { ap ->
-                lensApertures.any { abs(it - ap) < 0.05f }
-            } ?: lensApertures.minOrNull()
-
-            Column(modifier = Modifier.fillMaxSize()) {
-                // PREVIEW FRAME
+                // PREVIEW SURFACE CONTAINER
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(fitW)
-                            .height(fitH)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color.Black)
-                            .pointerInput(state.mode, state.evIndex, state.evMin, state.evMax) {
-                                detectTapGestures(
-                                    onTap = { offset ->
-                                        showApertureMenu = false
-                                        val nx = (offset.x / size.width).coerceIn(0f, 1f)
-                                        val ny = (offset.y / size.height).coerceIn(0f, 1f)
-                                        onTapToFocus(nx, ny)
-                                    },
-                                    onLongPress = { offset ->
-                                        showApertureMenu = false
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        val nx = (offset.x / size.width).coerceIn(0f, 1f)
-                                        val ny = (offset.y / size.height).coerceIn(0f, 1f)
-                                        onLongPressFocusLock(nx, ny)
-                                    }
-                                )
-                            }
-                            .pointerInput(state.evIndex, state.evMin, state.evMax) {
-                                detectVerticalDragGestures(
-                                    onDragStart = { verticalEvDragAccum = 0f },
-                                    onVerticalDrag = { _, dragAmount ->
-                                        verticalEvDragAccum += dragAmount
-                                        if (state.focusPointNormalized != null) {
-                                            if (abs(verticalEvDragAccum) > 22f) {
-                                                val deltaSteps = (-verticalEvDragAccum / 22f).roundToInt()
-                                                verticalEvDragAccum = 0f
-                                                if (deltaSteps != 0) {
-                                                    showEvSlider = true
-                                                    onEvChange(state.evIndex + deltaSteps)
-                                                }
-                                            }
-                                        } else if (dragAmount < -35f) {
-                                            showFilterStrip = true
-                                        } else if (dragAmount > 35f) {
-                                            showFilterStrip = false
-                                        }
-                                    }
-                                )
-                            }
-                    ) {
-                        AndroidView(
-                            factory = { ctx ->
-                                SurfaceView(ctx).apply {
-                                    holder.addCallback(object : SurfaceHolder.Callback {
-                                        override fun surfaceCreated(holder: SurfaceHolder) {
-                                            glRenderer.attachPreviewSurface(holder.surface, width, height)
-                                        }
-
-                                        override fun surfaceChanged(
-                                            holder: SurfaceHolder,
-                                            format: Int,
-                                            w: Int,
-                                            h: Int
-                                        ) {
-                                            glRenderer.resizePreview(w, h)
-                                        }
-
-                                        override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                            glRenderer.detachPreviewSurface()
-                                        }
-                                    })
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-
-                        // Grid 3x3 + Horizon Leveler + iPhone Focus Reticle & Sun EV indicator
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            if (state.showGrid) {
-                                val gridColor = Color.White.copy(alpha = 0.22f)
-                                drawLine(gridColor, Offset(size.width / 3f, 0f), Offset(size.width / 3f, size.height), 1.3f)
-                                drawLine(gridColor, Offset(2f * size.width / 3f, 0f), Offset(2f * size.width / 3f, size.height), 1.3f)
-                                drawLine(gridColor, Offset(0f, size.height / 3f), Offset(size.width, size.height / 3f), 1.3f)
-                                drawLine(gridColor, Offset(0f, 2f * size.height / 3f), Offset(size.width, 2f * size.height / 3f), 1.3f)
-                            }
-
-                            if (state.showLeveler) {
-                                val cx = size.width / 2f
-                                val cy = size.height / 2f
-                                val rad = Math.toRadians((-state.horizonRollDeg).toDouble())
-                                val halfLen = 48.dp.toPx()
-                                val dx = (cos(rad) * halfLen).toFloat()
-                                val dy = (sin(rad) * halfLen).toFloat()
-                                val isLevel = abs(state.horizonRollDeg) < 1.5f
-                                val levelColor = if (isLevel) IosYellow else Color.White.copy(alpha = 0.6f)
-                                drawLine(levelColor, Offset(cx - dx, cy - dy), Offset(cx + dx, cy + dy), strokeWidth = 2.6f)
-                            }
-
-                            state.focusPointNormalized?.let { (nx, ny) ->
-                                val fx = nx * size.width
-                                val fy = ny * size.height
-                                val boxSize = 54.dp.toPx()
-                                drawRect(
-                                    color = IosYellow,
-                                    topLeft = Offset(fx - boxSize / 2f, fy - boxSize / 2f),
-                                    size = androidx.compose.ui.geometry.Size(boxSize, boxSize),
-                                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.8f)
-                                )
-                                val barX = if (fx + boxSize * 0.85f < size.width - 16.dp.toPx()) fx + boxSize * 0.72f else fx - boxSize * 0.72f
-                                val barHalfH = 32.dp.toPx()
-                                drawLine(
-                                    color = IosYellow.copy(alpha = 0.55f),
-                                    start = Offset(barX, fy - barHalfH),
-                                    end = Offset(barX, fy + barHalfH),
-                                    strokeWidth = 2f
-                                )
-                                val evSpan = (state.evMax - state.evMin).coerceAtLeast(1)
-                                val evNorm = (state.evIndex - state.evMin).toFloat() / evSpan.toFloat()
-                                val sunY = (fy + barHalfH) - evNorm * (barHalfH * 2f)
-                                drawCircle(color = IosYellow, radius = 5.dp.toPx(), center = Offset(barX, sunY))
-                            }
-                        }
-
-                        // Countdown Timer Overlay
-                        if (state.countdownRemainingSec > 0) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${state.countdownRemainingSec}",
-                                    color = IosYellow,
-                                    fontSize = 72.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        // Portrait Mode: Dual Sliders (Exposure + Shadows)
-                        if (state.mode == CameraMode.PORTRAIT && !showFilterStrip && !showEvSlider) {
-                            Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .background(Color.Black.copy(alpha = 0.45f))
-                                    .padding(horizontal = 14.dp, vertical = 4.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Sáng", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(48.dp))
-                                    Slider(
-                                        value = state.colorParams.exposureOffset,
-                                        onValueChange = { onUpdateColorParams(state.colorParams.copy(exposureOffset = it)) },
-                                        valueRange = -1.0f..1.0f,
-                                        colors = SliderDefaults.colors(thumbColor = IosYellow, activeTrackColor = IosYellow),
-                                        modifier = Modifier.weight(1f).height(22.dp)
-                                    )
-                                    Text(String.format("%+.1f", state.colorParams.exposureOffset), color = IosYellow, fontSize = 10.sp, modifier = Modifier.width(34.dp))
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Shadow", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(48.dp))
-                                    Slider(
-                                        value = state.colorParams.shadowLift,
-                                        onValueChange = { onUpdateColorParams(state.colorParams.copy(shadowLift = it)) },
-                                        valueRange = 0f..0.75f,
-                                        colors = SliderDefaults.colors(thumbColor = IosYellow, activeTrackColor = IosYellow),
-                                        modifier = Modifier.weight(1f).height(22.dp)
-                                    )
-                                    Text("${(state.colorParams.shadowLift * 100).roundToInt()}%", color = IosYellow, fontSize = 10.sp, modifier = Modifier.width(34.dp))
-                                }
-                            }
-                        }
-
-                        // Optional Kelvin White Balance Bar (Photo mode)
-                        if (state.mode == CameraMode.PHOTO && showKelvinBar) {
-                            Row(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .background(Color.Black.copy(alpha = 0.6f))
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (state.kelvinManualEnabled) "${state.kelvinValue}K" else "AWB Auto",
-                                    color = IosYellow,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clickable { onKelvinChange(!state.kelvinManualEnabled, state.kelvinValue) }
-                                        .padding(end = 8.dp)
-                                )
-                                Slider(
-                                    value = state.kelvinValue.toFloat(),
-                                    onValueChange = { onKelvinChange(true, it.toInt()) },
-                                    valueRange = 2800f..7500f,
-                                    colors = SliderDefaults.colors(thumbColor = IosYellow, activeTrackColor = IosYellow),
-                                    modifier = Modifier.weight(1f).height(24.dp)
-                                )
-                            }
-                        }
-
-                        // EV Slider (Hidden by default)
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = showEvSlider,
-                            enter = fadeIn(),
-                            exit = fadeOut(),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.Black.copy(alpha = 0.72f))
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    "EV ${String.format("%+.1f", state.evIndex * state.evStep)}",
-                                    color = IosYellow,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.width(56.dp)
-                                )
-                                Slider(
-                                    value = state.evIndex.toFloat(),
-                                    onValueChange = { onEvChange(it.toInt()) },
-                                    valueRange = state.evMin.toFloat()..state.evMax.toFloat(),
-                                    colors = SliderDefaults.colors(thumbColor = IosYellow, activeTrackColor = IosYellow),
-                                    modifier = Modifier.weight(1f).height(26.dp)
-                                )
-                                Text(
-                                    "Đóng",
-                                    color = Color.White.copy(alpha = 0.7f),
-                                    fontSize = 10.sp,
-                                    modifier = Modifier
-                                        .clickable { showEvSlider = false }
-                                        .padding(start = 6.dp)
-                                )
-                            }
-                        }
-
-                        // Leica & iPhone Filter Strip
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = showFilterStrip,
-                            enter = slideInVertically { it / 2 } + fadeIn(),
-                            exit = slideOutVertically { it / 2 } + fadeOut(),
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                        ) {
-                            FilterStripBar(
-                                selectedFilter = state.colorParams.filterPreset,
-                                onSelectFilter = onSelectFilterPreset,
-                                onOpenFullColorSheet = {
-                                    showFilterStrip = false
-                                    onOpenColorSheet()
+                        .padding(top = topHeaderH)
+                        .width(fitW)
+                        .height(fitH)
+                        .align(if (isVideo) Alignment.Center else Alignment.TopCenter)
+                        .clip(RoundedCornerShape(if (isVideo) 18.dp else 4.dp))
+                        .background(Color.Black)
+                        .pointerInput(state.mode, state.evIndex, state.evMin, state.evMax) {
+                            detectTapGestures(
+                                onTap = { offset ->
+                                    showApertureMenu = false
+                                    showControlCard = false
+                                    val nx = (offset.x / size.width).coerceIn(0f, 1f)
+                                    val ny = (offset.y / size.height).coerceIn(0f, 1f)
+                                    onTapToFocus(nx, ny)
+                                },
+                                onLongPress = { offset ->
+                                    showApertureMenu = false
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    val nx = (offset.x / size.width).coerceIn(0f, 1f)
+                                    val ny = (offset.y / size.height).coerceIn(0f, 1f)
+                                    onLongPressFocusLock(nx, ny)
                                 }
                             )
                         }
-
-                        // BOTTOM-LEFT PREVIEW APERTURE SELECTOR (Physical f/1.4..f/2.0 + Bokeh f-stops)
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(start = 10.dp, bottom = apertureBottomOffset),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = showApertureMenu,
-                                enter = fadeIn() + slideInVertically { it / 3 },
-                                exit = fadeOut() + slideOutVertically { it / 3 }
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(Color(0xDD141416))
-                                        .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
-                                        .padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (lensApertures.isNotEmpty()) {
-                                        Text(
-                                            text = if (lensApertures.size > 1) "Khẩu độ ống kính" else "Khẩu độ cố định",
-                                            color = Color.White.copy(alpha = 0.7f),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            lensApertures.forEach { ap ->
-                                                val selected = activePhysicalAperture != null && abs(activePhysicalAperture - ap) < 0.05f
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(9.dp))
-                                                        .background(if (selected) IosYellow else Color.White.copy(alpha = 0.12f))
-                                                        .clickable(enabled = lensApertures.size > 1) {
-                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            onSelectPhysicalAperture(ap)
-                                                            if (state.mode != CameraMode.PRODUCT && state.mode != CameraMode.PORTRAIT) {
-                                                                showApertureMenu = false
-                                                            }
-                                                        }
-                                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                                ) {
-                                                    Text(
-                                                        "f/$ap",
-                                                        color = if (selected) Color.Black else Color.White,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
+                        .pointerInput(state.evIndex, state.evMin, state.evMax) {
+                            detectVerticalDragGestures(
+                                onDragStart = { verticalEvDragAccum = 0f },
+                                onVerticalDrag = { _, dragAmount ->
+                                    verticalEvDragAccum += dragAmount
+                                    if (state.focusPointNormalized != null) {
+                                        if (abs(verticalEvDragAccum) > 22f) {
+                                            val deltaSteps = (-verticalEvDragAccum / 22f).roundToInt()
+                                            verticalEvDragAccum = 0f
+                                            if (deltaSteps != 0) {
+                                                showEvSlider = true
+                                                onEvChange(state.evIndex + deltaSteps)
                                             }
                                         }
-                                    }
-
-                                    if (state.mode == CameraMode.PRODUCT || state.mode == CameraMode.PORTRAIT) {
-                                        Text(
-                                            text = "Xóa phông (Bokeh)",
-                                            color = Color.White.copy(alpha = 0.7f),
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            BokehStrength.entries.forEach { strength ->
-                                                val selected = state.bokehStrength == strength
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(9.dp))
-                                                        .background(if (selected) IosYellow else Color.White.copy(alpha = 0.12f))
-                                                        .clickable {
-                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            onSelectBokehStrength(strength)
-                                                            showApertureMenu = false
-                                                        }
-                                                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                                                ) {
-                                                    Text(
-                                                        text = if (strength == BokehStrength.OFF) "Tắt" else strength.fStopLabel,
-                                                        color = if (selected) Color.Black else Color.White,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                }
-                                            }
-                                        }
+                                    } else if (dragAmount < -35f) {
+                                        showFilterStrip = true
+                                    } else if (dragAmount > 35f) {
+                                        showFilterStrip = false
                                     }
                                 }
-                            }
-
-                            // Bottom-left trigger pill inside preview
-                            val isBokehMode = (state.mode == CameraMode.PRODUCT || state.mode == CameraMode.PORTRAIT) &&
-                                state.bokehStrength != BokehStrength.OFF
-                            val pillLabel = buildString {
-                                activePhysicalAperture?.let { append("f/$it") } ?: append("f/--")
-                                if (isBokehMode) {
-                                    append(" · Mờ ${state.bokehStrength.fStopLabel}")
-                                }
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(if (showApertureMenu) IosYellow.copy(alpha = 0.25f) else CleanBadgeBg)
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (showApertureMenu || isBokehMode) IosYellow.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.18f),
-                                        shape = RoundedCornerShape(14.dp)
-                                    )
-                                    .clickable {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        showApertureMenu = !showApertureMenu
+                            )
+                        }
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            SurfaceView(ctx).apply {
+                                holder.addCallback(object : SurfaceHolder.Callback {
+                                    override fun surfaceCreated(holder: SurfaceHolder) {
+                                        glRenderer.attachPreviewSurface(holder.surface, width, height)
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Camera,
-                                    contentDescription = "Khẩu độ",
-                                    tint = if (showApertureMenu || isBokehMode) IosYellow else Color.White,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = pillLabel,
-                                    color = if (showApertureMenu || isBokehMode) IosYellow else Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+
+                                    override fun surfaceChanged(
+                                        holder: SurfaceHolder,
+                                        format: Int,
+                                        w: Int,
+                                        h: Int
+                                    ) {
+                                        glRenderer.resizePreview(w, h)
+                                    }
+
+                                    override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                        glRenderer.detachPreviewSurface()
+                                    }
+                                })
                             }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    // Grid 3x3 + Horizon Leveler + iPhone Focus Reticle & Sun EV indicator
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        if (state.showGrid) {
+                            val gridColor = Color.White.copy(alpha = 0.20f)
+                            drawLine(gridColor, Offset(size.width / 3f, 0f), Offset(size.width / 3f, size.height), 1.2f)
+                            drawLine(gridColor, Offset(2f * size.width / 3f, 0f), Offset(2f * size.width / 3f, size.height), 1.2f)
+                            drawLine(gridColor, Offset(0f, size.height / 3f), Offset(size.width, size.height / 3f), 1.2f)
+                            drawLine(gridColor, Offset(0f, 2f * size.height / 3f), Offset(size.width, 2f * size.height / 3f), 1.2f)
                         }
 
-                        // iPhone Chevron Advanced Control Drawer
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = showChevronDrawer,
-                            enter = slideInVertically { -it / 2 } + fadeIn(),
-                            exit = slideOutVertically { -it / 2 } + fadeOut(),
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(Color.Black.copy(alpha = 0.78f))
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ChevronControlItem(
-                                    icon = Icons.Default.Exposure,
-                                    label = if (state.evIndex == 0) "EV" else String.format("%+.1f", state.evIndex * state.evStep),
-                                    active = showEvSlider || state.evIndex != 0,
-                                    onClick = { showEvSlider = !showEvSlider }
-                                )
-                                ChevronControlItem(
-                                    icon = Icons.Default.FilterVintage,
-                                    label = "Bộ lọc",
-                                    active = showFilterStrip || state.colorParams.filterPreset != ColorFilterPreset.ORIGINAL,
-                                    onClick = { showFilterStrip = !showFilterStrip }
-                                )
-                                if (state.mode != CameraMode.VIDEO) {
-                                    ChevronControlItem(
-                                        icon = Icons.Default.AspectRatio,
-                                        label = state.aspectRatio.label,
-                                        active = state.aspectRatio.name != "RATIO_4_3",
-                                        onClick = onCycleAspectRatio
-                                    )
-                                    ChevronControlItem(
-                                        icon = Icons.Default.Timer,
-                                        label = state.timerOption.label,
-                                        active = state.timerOption != TimerOption.OFF,
-                                        onClick = onCycleTimer
-                                    )
-                                }
-                                ChevronControlItem(
-                                    icon = Icons.Default.GridOn,
-                                    label = "Lưới",
-                                    active = state.showGrid,
-                                    onClick = onToggleGrid
-                                )
-                                ChevronControlItem(
-                                    icon = if (state.aeLocked && state.awbLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                                    label = "AE/WB",
-                                    active = state.aeLocked && state.awbLocked,
-                                    onClick = onToggleAeWbLock
-                                )
-                                if (state.mode == CameraMode.PHOTO) {
-                                    ChevronControlItem(
-                                        icon = Icons.Default.WbSunny,
-                                        label = if (state.kelvinManualEnabled) "${state.kelvinValue}K" else "AWB",
-                                        active = state.kelvinManualEnabled,
-                                        onClick = { showKelvinBar = !showKelvinBar }
-                                    )
-                                }
-                            }
+                        if (state.showLeveler) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val rad = Math.toRadians((-state.horizonRollDeg).toDouble())
+                            val halfLen = 46.dp.toPx()
+                            val dx = (cos(rad) * halfLen).toFloat()
+                            val dy = (sin(rad) * halfLen).toFloat()
+                            val isLevel = abs(state.horizonRollDeg) < 1.5f
+                            val levelColor = if (isLevel) IosYellow else Color.White.copy(alpha = 0.55f)
+                            drawLine(levelColor, Offset(cx - dx, cy - dy), Offset(cx + dx, cy + dy), strokeWidth = 2.4f)
                         }
 
-                        // Shutter flash animation
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = shutterFlash,
-                            enter = fadeIn(),
-                            exit = fadeOut(),
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.35f)))
+                        state.focusPointNormalized?.let { (nx, ny) ->
+                            val fx = nx * size.width
+                            val fy = ny * size.height
+                            val boxSize = 54.dp.toPx()
+                            drawRect(
+                                color = IosYellow,
+                                topLeft = Offset(fx - boxSize / 2f, fy - boxSize / 2f),
+                                size = androidx.compose.ui.geometry.Size(boxSize, boxSize),
+                                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.8f)
+                            )
+                            val barX = if (fx + boxSize * 0.85f < size.width - 16.dp.toPx()) fx + boxSize * 0.72f else fx - boxSize * 0.72f
+                            val barHalfH = 32.dp.toPx()
+                            drawLine(
+                                color = IosYellow.copy(alpha = 0.55f),
+                                start = Offset(barX, fy - barHalfH),
+                                end = Offset(barX, fy + barHalfH),
+                                strokeWidth = 2f
+                            )
+                            val evSpan = (state.evMax - state.evMin).coerceAtLeast(1)
+                            val evNorm = (state.evIndex - state.evMin).toFloat() / evSpan.toFloat()
+                            val sunY = (fy + barHalfH) - evNorm * (barHalfH * 2f)
+                            drawCircle(color = IosYellow, radius = 5.dp.toPx(), center = Offset(barX, sunY))
                         }
                     }
 
-                    // Floating status pill
-                    state.statusBanner?.let { msg ->
+                    // VIDEO MODE FLOATING TOP OVERLAY (Matches iPhone Video Screenshot #5!)
+                    if (isVideo) {
                         Box(
                             modifier = Modifier
+                                .fillMaxWidth()
                                 .align(Alignment.TopCenter)
-                                .padding(top = 12.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xCC141416))
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)
+                                    )
+                                )
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
-                            Text(msg, color = Color.White, fontSize = 12.sp)
+                            // Left: Settings button
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .clip(CircleShape)
+                                    .background(GlassPillFill)
+                                    .border(0.8.dp, GlassPillBorder, CircleShape)
+                                    .clickable { onOpenVideoSettings() }
+                                    .padding(horizontal = 11.dp, vertical = 5.dp)
+                            ) {
+                                Text("Cài đặt", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            }
+
+                            // Center: Flash + Stacked HD/4K 30/60 OR Recording Timer pill
+                            if (state.isRecording) {
+                                val mins = state.recordingDurationSec / 60
+                                val secs = state.recordingDurationSec % 60
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(if (state.isRecordingPaused) IosYellow else Color(0xFFFF3B30))
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = String.format("%02d:%02d", mins, secs),
+                                        color = if (state.isRecordingPaused) Color.Black else Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val flashIcon = when (state.flashMode) {
+                                        FlashMode.OFF -> Icons.Default.FlashOff
+                                        FlashMode.AUTO -> Icons.Default.FlashAuto
+                                        FlashMode.ON -> Icons.Default.FlashOn
+                                        FlashMode.TORCH -> Icons.Default.Highlight
+                                    }
+                                    Icon(
+                                        imageVector = flashIcon,
+                                        contentDescription = "Flash",
+                                        tint = if (state.flashMode == FlashMode.OFF) Color.White else IosYellow,
+                                        modifier = Modifier
+                                            .size(21.dp)
+                                            .clickable { onCycleFlash() }
+                                    )
+
+                                    // iPhone-style stacked HD / 30 badge
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { onToggleVideoResolution() }
+                                            .padding(horizontal = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = state.videoQuality.resBadge,
+                                            color = if (state.videoQuality.width >= 3840) IosYellow else Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            lineHeight = 14.sp
+                                        )
+                                        Text(
+                                            text = state.videoQuality.fpsBadge,
+                                            color = if (state.videoQuality.fps >= 60) IosYellow else Color.White.copy(alpha = 0.9f),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            lineHeight = 11.sp,
+                                            modifier = Modifier.clickable { onToggleVideoFps() }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Right: WB/AE Lock pill for video consistency
+                            Icon(
+                                imageVector = if (state.awbLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                contentDescription = "Khóa WB/AE",
+                                tint = if (state.awbLocked) IosYellow else Color.White.copy(alpha = 0.85f),
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .size(20.dp)
+                                    .clickable { onToggleAeWbLock() }
+                            )
                         }
                     }
-                }
 
-                // ZOOM & MODE ROW FLUSH AGAINST PREVIEW BOTTOM EDGE
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(CleanBlack)
-                        .padding(top = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                    // Countdown Timer Overlay
+                    if (state.countdownRemainingSec > 0) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "${state.countdownRemainingSec}",
+                                color = IosYellow,
+                                fontSize = 72.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    // Portrait Mode: Dual Sliders (Exposure + Shadows)
+                    val previewBottomGuard = if (isVideo) 144.dp else 56.dp
+                    if (state.mode == CameraMode.PORTRAIT && !showFilterStrip && !showEvSlider && !showControlCard) {
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = previewBottomGuard, start = 14.dp, end = 14.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.Black.copy(alpha = 0.45f))
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Sáng", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(46.dp))
+                                Slider(
+                                    value = state.colorParams.exposureOffset,
+                                    onValueChange = { onUpdateColorParams(state.colorParams.copy(exposureOffset = it)) },
+                                    valueRange = -1.0f..1.0f,
+                                    colors = SliderDefaults.colors(thumbColor = IosYellow, activeTrackColor = IosYellow),
+                                    modifier = Modifier.weight(1f).height(22.dp)
+                                )
+                                Text(String.format("%+.1f", state.colorParams.exposureOffset), color = IosYellow, fontSize = 10.sp, modifier = Modifier.width(34.dp))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Shadow", color = Color.White, fontSize = 10.sp, modifier = Modifier.width(46.dp))
+                                Slider(
+                                    value = state.colorParams.shadowLift,
+                                    onValueChange = { onUpdateColorParams(state.colorParams.copy(shadowLift = it)) },
+                                    valueRange = 0f..0.75f,
+                                    colors = SliderDefaults.colors(thumbColor = IosYellow, activeTrackColor = IosYellow),
+                                    modifier = Modifier.weight(1f).height(22.dp)
+                                )
+                                Text("${(state.colorParams.shadowLift * 100).roundToInt()}%", color = IosYellow, fontSize = 10.sp, modifier = Modifier.width(34.dp))
+                            }
+                        }
+                    }
+
+                    // Kelvin bar (Photo mode)
+                    if (state.mode == CameraMode.PHOTO && showKelvinBar) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = previewBottomGuard, start = 12.dp, end = 12.dp)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.Black.copy(alpha = 0.65f))
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (state.kelvinManualEnabled) "${state.kelvinValue}K" else "AWB Auto",
+                                color = IosYellow,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable { onKelvinChange(!state.kelvinManualEnabled, state.kelvinValue) }
+                                    .padding(end = 8.dp)
+                            )
+                            Slider(
+                                value = state.kelvinValue.toFloat(),
+                                onValueChange = { onKelvinChange(true, it.toInt()) },
+                                valueRange = 2800f..7500f,
+                                colors = SliderDefaults.colors(thumbColor = IosYellow, activeTrackColor = IosYellow),
+                                modifier = Modifier.weight(1f).height(24.dp)
+                            )
+                        }
+                    }
+
+                    // EV Slider (hidden by default; shown on EV tap or vertical focus drag)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showEvSlider,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = previewBottomGuard, start = 14.dp, end = 14.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.Black.copy(alpha = 0.72f))
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "EV ${String.format("%+.1f", state.evIndex * state.evStep)}",
+                                color = IosYellow,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.width(56.dp)
+                            )
+                            Slider(
+                                value = state.evIndex.toFloat(),
+                                onValueChange = { onEvChange(it.toInt()) },
+                                valueRange = state.evMin.toFloat()..state.evMax.toFloat(),
+                                colors = SliderDefaults.colors(thumbColor = IosYellow, activeTrackColor = IosYellow),
+                                modifier = Modifier.weight(1f).height(26.dp)
+                            )
+                            Text(
+                                "Đóng",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 10.sp,
+                                modifier = Modifier
+                                    .clickable { showEvSlider = false }
+                                    .padding(start = 6.dp)
+                            )
+                        }
+                    }
+
+                    // Leica & iPhone Filter Strip
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showFilterStrip,
+                        enter = slideInVertically { it / 2 } + fadeIn(),
+                        exit = slideOutVertically { it / 2 } + fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = previewBottomGuard, start = 8.dp, end = 8.dp)
+                    ) {
+                        FilterStripBar(
+                            selectedFilter = state.colorParams.filterPreset,
+                            onSelectFilter = onSelectFilterPreset,
+                            onOpenFullColorSheet = {
+                                showFilterStrip = false
+                                onOpenColorSheet()
+                            }
+                        )
+                    }
+
+                    // FLOATING ZOOM WHEEL AT BOTTOM-CENTER OF PREVIEW (Matches iPhone Screenshots #4 & #5!)
                     ZoomWheelControl(
                         availableLenses = state.availableLenses,
                         activeLens = state.activeLens,
@@ -839,99 +688,613 @@ fun CameraScreen(
                         maxZoom = state.maxHardwareZoom,
                         enabled = !state.isRecording && state.activeLens != LensSlot.FRONT,
                         onSelectLens = onSelectLens,
-                        onContinuousZoomChange = onContinuousZoomChange
+                        onContinuousZoomChange = onContinuousZoomChange,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = if (isVideo) 104.dp else 10.dp)
                     )
 
-                    Row(
+                    // BOTTOM-LEFT PREVIEW APERTURE SELECTOR (Physical f/1.4..f/2.0 + Bokeh f-stops)
+                    val apertureLift by animateDpAsState(
+                        targetValue = when {
+                            isVideo -> 104.dp
+                            showFilterStrip || showEvSlider || state.mode == CameraMode.PORTRAIT -> 98.dp
+                            else -> 10.dp
+                        },
+                        label = "ApertureCornerOffset"
+                    )
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
+                            .align(Alignment.BottomStart)
+                            .padding(start = 10.dp, bottom = apertureLift),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        CameraMode.entries.forEach { mode ->
-                            val selected = state.mode == mode
-                            Text(
-                                text = mode.label.uppercase(),
-                                color = if (selected) IosYellow else Color.White.copy(alpha = 0.62f),
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp,
-                                letterSpacing = 0.4.sp,
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showApertureMenu,
+                            enter = fadeIn() + slideInVertically { it / 3 },
+                            exit = fadeOut() + slideOutVertically { it / 3 }
+                        ) {
+                            Column(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { onSelectMode(mode) }
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(GlassCardBg)
+                                    .border(0.8.dp, GlassPillBorder, RoundedCornerShape(14.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (lensApertures.isNotEmpty()) {
+                                    Text(
+                                        text = if (lensApertures.size > 1) "Khẩu độ ống kính" else "Khẩu độ cố định",
+                                        color = Color.White.copy(alpha = 0.7f),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        lensApertures.forEach { ap ->
+                                            val selected = activePhysicalAperture != null && abs(activePhysicalAperture - ap) < 0.05f
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(if (selected) IosYellow else Color.White.copy(alpha = 0.12f))
+                                                    .clickable(enabled = lensApertures.size > 1) {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSelectPhysicalAperture(ap)
+                                                        if (state.mode != CameraMode.PRODUCT && state.mode != CameraMode.PORTRAIT) {
+                                                            showApertureMenu = false
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                            ) {
+                                                Text(
+                                                    "f/$ap",
+                                                    color = if (selected) Color.Black else Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (state.mode == CameraMode.PRODUCT || state.mode == CameraMode.PORTRAIT) {
+                                    Text(
+                                        text = "Xóa phông (Bokeh)",
+                                        color = Color.White.copy(alpha = 0.7f),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        BokehStrength.entries.forEach { strength ->
+                                            val selected = state.bokehStrength == strength
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(9.dp))
+                                                    .background(if (selected) IosYellow else Color.White.copy(alpha = 0.12f))
+                                                    .clickable {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onSelectBokehStrength(strength)
+                                                        showApertureMenu = false
+                                                    }
+                                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (strength == BokehStrength.OFF) "Tắt" else strength.fStopLabel,
+                                                    color = if (selected) Color.Black else Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        val isBokehMode = (state.mode == CameraMode.PRODUCT || state.mode == CameraMode.PORTRAIT) &&
+                            state.bokehStrength != BokehStrength.OFF
+                        val pillLabel = buildString {
+                            activePhysicalAperture?.let { append("f/$it") } ?: append("f/--")
+                            if (isBokehMode) {
+                                append(" · ${state.bokehStrength.fStopLabel}")
+                            }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (showApertureMenu) IosYellow.copy(alpha = 0.25f) else GlassPillFill)
+                                .border(
+                                    width = 0.9.dp,
+                                    color = if (showApertureMenu || isBokehMode) IosYellow.copy(alpha = 0.85f) else GlassPillBorder,
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showApertureMenu = !showApertureMenu
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Camera,
+                                contentDescription = "Khẩu độ",
+                                tint = if (showApertureMenu || isBokehMode) IosYellow else Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = pillLabel,
+                                color = if (showApertureMenu || isBokehMode) IosYellow else Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
+
+                    // VIDEO MODE FLOATING SHUTTER ROW OVER BOTTOM OF VIDEO PREVIEW (Matches Screenshot #5!)
+                    if (isVideo) {
+                        IosShutterActionRow(
+                            isVideoMode = true,
+                            isRecording = state.isRecording,
+                            isRecordingPaused = state.isRecordingPaused,
+                            isProcessing = false,
+                            showPauseOnLeft = state.isRecording,
+                            onShutter = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onShutter()
+                            },
+                            onTogglePauseResume = onToggleVideoPauseResume,
+                            onToggleControlCard = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showControlCard = !showControlCard
+                            },
+                            controlCardOpen = showControlCard,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 14.dp)
+                        )
+                    }
+
+                    // Shutter flash animation
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = shutterFlash,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize().background(Color.White.copy(alpha = 0.35f)))
+                    }
                 }
 
-                // SHUTTER + THUMBNAIL + FLIP CENTERED IN REMAINING BOTTOM SPACE
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .background(CleanBlack)
-                        .padding(bottom = 12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
+                // NON-VIDEO SHUTTER ROW (Centered Shutter + 6-dot Menu button on right, matching Screenshots #1 & #4!)
+                if (!isVideo) {
+                    Box(
                         modifier = Modifier
+                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = 32.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .height(bottomShutterReserve),
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (state.isRecording) {
-                            IconButton(
-                                onClick = onToggleVideoPauseResume,
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF1C1C1E))
-                            ) {
-                                Icon(
-                                    if (state.isRecordingPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                                    contentDescription = "Tạm dừng / Tiếp tục",
-                                    tint = Color.White
-                                )
-                            }
-                        } else {
-                            ThumbnailButton(
-                                item = state.lastCaptured,
-                                onClick = { state.lastCaptured?.let(onOpenPreview) }
-                            )
-                        }
-
-                        IosShutterButton(
-                            isVideoMode = state.mode == CameraMode.VIDEO,
-                            isRecording = state.isRecording,
+                        IosShutterActionRow(
+                            isVideoMode = false,
+                            isRecording = false,
+                            isRecordingPaused = false,
                             isProcessing = state.processingCount > 0,
-                            onClick = {
+                            showPauseOnLeft = false,
+                            onShutter = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                if (state.mode != CameraMode.VIDEO && state.timerOption == TimerOption.OFF) {
+                                if (state.timerOption == TimerOption.OFF) {
                                     shutterFlash = true
                                 }
                                 onShutter()
-                            }
-                        )
-
-                        IconButton(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onToggleFrontBack()
                             },
-                            enabled = !state.isRecording,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF1C1C1E))
-                        ) {
-                            Icon(Icons.Default.Cameraswitch, contentDescription = "Đảo camera", tint = Color.White, modifier = Modifier.size(22.dp))
-                        }
+                            onTogglePauseResume = {},
+                            onToggleControlCard = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showControlCard = !showControlCard
+                            },
+                            controlCardOpen = showControlCard
+                        )
+                    }
+                }
+
+                // Floating status toast
+                state.statusBanner?.let { msg ->
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = if (isVideo) 58.dp else 50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xCC141416))
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Text(msg, color = Color.White, fontSize = 12.sp)
                     }
                 }
             }
+
+            // BOTTOM LIQUID-GLASS DOCK: [Circular Thumb] [Glass Mode Pill] [Circular Flip] (Matches Screenshots #1, #4, #5!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(CleanBlack)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ThumbnailCircleButton(
+                    item = state.lastCaptured,
+                    onClick = { state.lastCaptured?.let(onOpenPreview) }
+                )
+
+                // Translucent Liquid-Glass Mode Selector Pill
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 10.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Color(0x28FFFFFF))
+                        .border(0.8.dp, GlassPillBorder, RoundedCornerShape(28.dp))
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CameraMode.entries.forEach { mode ->
+                        val selected = state.mode == mode
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(if (selected) Color(0x38FFFFFF) else Color.Transparent)
+                                .border(
+                                    width = if (selected) 0.7.dp else 0.dp,
+                                    color = if (selected) Color(0x4DFFFFFF) else Color.Transparent,
+                                    shape = RoundedCornerShape(22.dp)
+                                )
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectMode(mode)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = mode.label.uppercase(),
+                                color = if (selected) IosYellow else Color.White.copy(alpha = 0.78f),
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                                letterSpacing = 0.3.sp,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                IconButton(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleFrontBack()
+                    },
+                    enabled = !state.isRecording,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF222226))
+                        .border(0.8.dp, GlassPillBorder, CircleShape)
+                ) {
+                    Icon(Icons.Default.Cameraswitch, contentDescription = "Đảo camera", tint = Color.White, modifier = Modifier.size(21.dp))
+                }
+            }
         }
+
+        // iPHONE LIQUID-GLASS 6-DOT POPUP CONTROL CARD (Matches Screenshots #2 & #3!)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = showControlCard,
+            enter = slideInVertically { it / 2 } + fadeIn(),
+            exit = slideOutVertically { it / 2 } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+        ) {
+            LiquidGlassControlCard(
+                state = state,
+                showEvSlider = showEvSlider,
+                showFilterStrip = showFilterStrip,
+                showKelvinBar = showKelvinBar,
+                onDismiss = { showControlCard = false },
+                onCycleFlash = onCycleFlash,
+                onCycleAspectRatio = onCycleAspectRatio,
+                onCycleTimer = onCycleTimer,
+                onToggleEv = {
+                    showControlCard = false
+                    showEvSlider = !showEvSlider
+                },
+                onToggleFilter = {
+                    showControlCard = false
+                    showFilterStrip = !showFilterStrip
+                },
+                onToggleGrid = onToggleGrid,
+                onToggleAeWbLock = onToggleAeWbLock,
+                onToggleKelvin = {
+                    showControlCard = false
+                    showKelvinBar = !showKelvinBar
+                },
+                onOpenSettings = {
+                    showControlCard = false
+                    onOpenSettings()
+                },
+                onOpenVideoSettings = {
+                    showControlCard = false
+                    onOpenVideoSettings()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun IosShutterActionRow(
+    isVideoMode: Boolean,
+    isRecording: Boolean,
+    isRecordingPaused: Boolean,
+    isProcessing: Boolean,
+    showPauseOnLeft: Boolean,
+    onShutter: () -> Unit,
+    onTogglePauseResume: () -> Unit,
+    onToggleControlCard: () -> Unit,
+    controlCardOpen: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        if (showPauseOnLeft) {
+            IconButton(
+                onClick = onTogglePauseResume,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(GlassPillFill)
+                    .border(0.8.dp, GlassPillBorder, CircleShape)
+            ) {
+                Icon(
+                    if (isRecordingPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                    contentDescription = "Tạm dừng / Tiếp tục",
+                    tint = Color.White
+                )
+            }
+        }
+
+        IosShutterButton(
+            isVideoMode = isVideoMode,
+            isRecording = isRecording,
+            isProcessing = isProcessing,
+            onClick = onShutter
+        )
+
+        // 6-dot Liquid Glass Menu button on the right of Shutter (like iPhone Screenshots #1, #4, #5!)
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(if (controlCardOpen) IosYellow.copy(alpha = 0.25f) else GlassPillFill)
+                .border(
+                    width = 0.8.dp,
+                    color = if (controlCardOpen) IosYellow else GlassPillBorder,
+                    shape = CircleShape
+                )
+                .clickable(onClick = onToggleControlCard),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Apps,
+                contentDescription = "Bảng điều khiển",
+                tint = if (controlCardOpen) IosYellow else Color.White,
+                modifier = Modifier.size(21.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiquidGlassControlCard(
+    state: CameraUiState,
+    showEvSlider: Boolean,
+    showFilterStrip: Boolean,
+    showKelvinBar: Boolean,
+    onDismiss: () -> Unit,
+    onCycleFlash: () -> Unit,
+    onCycleAspectRatio: () -> Unit,
+    onCycleTimer: () -> Unit,
+    onToggleEv: () -> Unit,
+    onToggleFilter: () -> Unit,
+    onToggleGrid: () -> Unit,
+    onToggleAeWbLock: () -> Unit,
+    onToggleKelvin: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenVideoSettings: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(GlassCardBg)
+            .border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(28.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Drag/close pill indicator
+        Box(
+            modifier = Modifier
+                .width(36.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.35f))
+                .clickable { onDismiss() }
+        )
+
+        if (state.mode == CameraMode.VIDEO) {
+            // Video 3-button Liquid Glass Card (Screenshot #3: FLASH, EXPOSURE, FORMAT)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                GlassGridTile(
+                    icon = if (state.flashMode == FlashMode.OFF) Icons.Default.FlashOff else Icons.Default.Highlight,
+                    label = "FLASH",
+                    active = state.flashMode != FlashMode.OFF,
+                    onClick = onCycleFlash
+                )
+                GlassGridTile(
+                    icon = Icons.Default.Exposure,
+                    label = if (state.evIndex == 0) "EXPOSURE" else String.format("%+.1f EV", state.evIndex * state.evStep),
+                    active = showEvSlider || state.evIndex != 0,
+                    onClick = onToggleEv
+                )
+                GlassGridTile(
+                    icon = null,
+                    badgeText = "${state.videoQuality.resBadge}\n${state.videoQuality.fpsBadge}",
+                    label = "FORMAT",
+                    active = state.videoQuality.width >= 3840 || state.videoQuality.fps >= 60,
+                    onClick = onOpenVideoSettings
+                )
+            }
+        } else {
+            // Photo / Khẩu độ / Portrait 3x3 Liquid Glass Card (Screenshot #2)
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    GlassGridTile(
+                        icon = when (state.flashMode) {
+                            FlashMode.OFF -> Icons.Default.FlashOff
+                            FlashMode.AUTO -> Icons.Default.FlashAuto
+                            FlashMode.ON -> Icons.Default.FlashOn
+                            FlashMode.TORCH -> Icons.Default.Highlight
+                        },
+                        label = "FLASH",
+                        active = state.flashMode != FlashMode.OFF,
+                        onClick = onCycleFlash
+                    )
+                    GlassGridTile(
+                        icon = Icons.Default.AspectRatio,
+                        badgeText = state.aspectRatio.label,
+                        label = "ASPECT",
+                        active = state.aspectRatio.name != "RATIO_4_3",
+                        onClick = onCycleAspectRatio
+                    )
+                    GlassGridTile(
+                        icon = Icons.Default.Timer,
+                        label = if (state.timerOption == TimerOption.OFF) "TIMER" else state.timerOption.label,
+                        active = state.timerOption != TimerOption.OFF,
+                        onClick = onCycleTimer
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    GlassGridTile(
+                        icon = Icons.Default.Exposure,
+                        label = if (state.evIndex == 0) "EXPOSURE" else String.format("%+.1f", state.evIndex * state.evStep),
+                        active = showEvSlider || state.evIndex != 0,
+                        onClick = onToggleEv
+                    )
+                    GlassGridTile(
+                        icon = Icons.Default.FilterVintage,
+                        label = "FILTER",
+                        active = showFilterStrip || state.colorParams.filterPreset != ColorFilterPreset.ORIGINAL,
+                        onClick = onToggleFilter
+                    )
+                    GlassGridTile(
+                        icon = Icons.Default.GridOn,
+                        label = "GRID",
+                        active = state.showGrid,
+                        onClick = onToggleGrid
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    GlassGridTile(
+                        icon = if (state.aeLocked && state.awbLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        label = "AE/WB",
+                        active = state.aeLocked && state.awbLocked,
+                        onClick = onToggleAeWbLock
+                    )
+                    GlassGridTile(
+                        icon = Icons.Default.WbSunny,
+                        label = if (state.kelvinManualEnabled) "${state.kelvinValue}K" else "KELVIN",
+                        active = showKelvinBar || state.kelvinManualEnabled,
+                        onClick = onToggleKelvin
+                    )
+                    GlassGridTile(
+                        icon = Icons.Default.Settings,
+                        label = "SETTINGS",
+                        active = false,
+                        onClick = onOpenSettings
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassGridTile(
+    icon: ImageVector?,
+    badgeText: String? = null,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(84.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(if (active) IosYellow.copy(alpha = 0.22f) else Color(0xFF141416))
+                .border(
+                    width = if (active) 1.dp else 0.5.dp,
+                    color = if (active) IosYellow else Color.White.copy(alpha = 0.14f),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (badgeText != null) {
+                Text(
+                    text = badgeText,
+                    color = if (active) IosYellow else Color.White,
+                    fontSize = 12.sp,
+                    lineHeight = 13.sp,
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Bold
+                )
+            } else if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (active) IosYellow else Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = label,
+            color = if (active) IosYellow else Color.White.copy(alpha = 0.85f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.4.sp,
+            maxLines = 1
+        )
     }
 }
 
@@ -950,9 +1313,9 @@ private fun IosShutterButton(
 
     Box(
         modifier = Modifier
-            .size(74.dp)
+            .size(72.dp)
             .scale(scale)
-            .border(3.5.dp, Color.White, CircleShape)
+            .border(3.dp, Color.White, CircleShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -979,75 +1342,7 @@ private fun IosShutterButton(
 }
 
 @Composable
-private fun ChevronControlItem(
-    icon: ImageVector,
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(if (active) IosYellow.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                icon,
-                contentDescription = label,
-                tint = if (active) IosYellow else Color.White,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Text(
-            text = label,
-            color = if (active) IosYellow else Color.White.copy(alpha = 0.8f),
-            fontSize = 9.sp,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1,
-            modifier = Modifier.padding(top = 2.dp)
-        )
-    }
-}
-
-@Composable
-private fun TopBadgePill(
-    text: String,
-    active: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (active) IosYellow.copy(alpha = 0.22f) else CleanBadgeBg)
-            .border(
-                width = 1.dp,
-                color = if (active) IosYellow else Color.White.copy(alpha = 0.2f),
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = if (active) IosYellow else Color.White,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun ThumbnailButton(
+private fun ThumbnailCircleButton(
     item: CapturedMediaItem?,
     onClick: () -> Unit
 ) {
@@ -1073,10 +1368,10 @@ private fun ThumbnailButton(
 
     Box(
         modifier = Modifier
-            .size(48.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF1C1C1E))
-            .border(1.2.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .size(46.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF222226))
+            .border(1.dp, GlassPillBorder, CircleShape)
             .clickable(enabled = item != null, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
