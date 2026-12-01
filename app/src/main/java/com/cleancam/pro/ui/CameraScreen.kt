@@ -187,7 +187,7 @@ fun CameraScreen(
             .navigationBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // VIEWFINDER + FLOATING CONTROLS STAGE
+            // VIEWFINDER + RAISED ERGONOMIC ACTION BAR
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -197,11 +197,10 @@ fun CameraScreen(
                 val stageW = maxWidth
                 val stageH = maxHeight
 
-                // In Video mode: immersive 9:16 viewfinder filling all the way down to the bottom Mode Pill bar!
-                // In Photo / Khẩu độ / Portrait: clean top bar + aspect-exact preview + shutter row below preview
                 val topHeaderH = if (isVideo) 0.dp else 44.dp
-                val bottomShutterReserve = if (isVideo) 0.dp else 94.dp
-                val availPreviewH = (stageH - topHeaderH - bottomShutterReserve).coerceAtLeast(240.dp)
+                // Reserve space for the raised action bar ([Ảnh] [Chụp] [Menu + Lật cam])
+                val bottomActionReserve = if (isVideo) 0.dp else 94.dp
+                val availPreviewH = (stageH - topHeaderH - bottomActionReserve).coerceAtLeast(240.dp)
                 val viewAspect = if (isVideo) {
                     9f / 16f
                 } else {
@@ -211,7 +210,6 @@ fun CameraScreen(
                 val fitW: androidx.compose.ui.unit.Dp
                 val fitH: androidx.compose.ui.unit.Dp
                 if (isVideo) {
-                    // Fill immersive video stage cleanly
                     fitW = stageW
                     fitH = stageH
                 } else {
@@ -219,7 +217,7 @@ fun CameraScreen(
                     fitH = (fitW.value / viewAspect).dp
                 }
 
-                // Non-video Top Header (iPhone minimal centered icons + left Settings/Edit pill)
+                // Non-video Top Header
                 if (!isVideo) {
                     Row(
                         modifier = Modifier
@@ -229,7 +227,6 @@ fun CameraScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Left compact Settings pill (like iPhone "Edit" pill)
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -242,7 +239,6 @@ fun CameraScreen(
                             Text("Cài đặt", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
 
-                        // Center iPhone status cluster (Flash, Filter, AE/WB Lock)
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -255,7 +251,7 @@ fun CameraScreen(
                             }
                             Icon(
                                 imageVector = flashIcon,
-                                contentDescription = "Flash",
+                                contentDescription = "Đèn Flash",
                                 tint = if (state.flashMode == FlashMode.OFF) Color.White.copy(alpha = 0.75f) else IosYellow,
                                 modifier = Modifier
                                     .size(20.dp)
@@ -276,7 +272,7 @@ fun CameraScreen(
                             if (state.aeLocked || state.awbLocked) {
                                 Icon(
                                     imageVector = Icons.Default.Lock,
-                                    contentDescription = "AE/WB Lock",
+                                    contentDescription = "Khóa AE/WB",
                                     tint = IosYellow,
                                     modifier = Modifier
                                         .size(18.dp)
@@ -285,7 +281,6 @@ fun CameraScreen(
                             }
                         }
 
-                        // Right Timer badge or LUT quick button
                         if (state.timerOption != TimerOption.OFF) {
                             Box(
                                 modifier = Modifier
@@ -386,7 +381,7 @@ fun CameraScreen(
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // Grid 3x3 + Horizon Leveler + iPhone Focus Reticle & Sun EV indicator
+                    // Grid 3x3 + Horizon Leveler + Focus Reticle
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         if (state.showGrid) {
                             val gridColor = Color.White.copy(alpha = 0.20f)
@@ -433,7 +428,7 @@ fun CameraScreen(
                         }
                     }
 
-                    // VIDEO MODE FLOATING TOP OVERLAY (Matches iPhone Video Screenshot #5!)
+                    // VIDEO MODE FLOATING TOP OVERLAY
                     if (isVideo) {
                         Box(
                             modifier = Modifier
@@ -446,7 +441,6 @@ fun CameraScreen(
                                 )
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                         ) {
-                            // Left: Settings button
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.CenterStart)
@@ -459,7 +453,6 @@ fun CameraScreen(
                                 Text("Cài đặt", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             }
 
-                            // Center: Flash + Stacked HD/4K 30/60 OR Recording Timer pill
                             if (state.isRecording) {
                                 val mins = state.recordingDurationSec / 60
                                 val secs = state.recordingDurationSec % 60
@@ -491,14 +484,13 @@ fun CameraScreen(
                                     }
                                     Icon(
                                         imageVector = flashIcon,
-                                        contentDescription = "Flash",
+                                        contentDescription = "Đèn Flash",
                                         tint = if (state.flashMode == FlashMode.OFF) Color.White else IosYellow,
                                         modifier = Modifier
                                             .size(21.dp)
                                             .clickable { onCycleFlash() }
                                     )
 
-                                    // iPhone-style stacked HD / 30 badge
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         modifier = Modifier
@@ -525,7 +517,6 @@ fun CameraScreen(
                                 }
                             }
 
-                            // Right: WB/AE Lock pill for video consistency
                             Icon(
                                 imageVector = if (state.awbLocked) Icons.Default.Lock else Icons.Default.LockOpen,
                                 contentDescription = "Khóa WB/AE",
@@ -550,8 +541,8 @@ fun CameraScreen(
                         }
                     }
 
-                    // Portrait Mode: Dual Sliders (Exposure + Shadows)
-                    val previewBottomGuard = if (isVideo) 144.dp else 56.dp
+                    // Portrait Mode: Dual Sliders placed ABOVE zoom + bottom-left aperture (zero overlap!)
+                    val previewBottomGuard = if (isVideo) 150.dp else 60.dp
                     if (state.mode == CameraMode.PORTRAIT && !showFilterStrip && !showEvSlider && !showControlCard) {
                         Column(
                             modifier = Modifier
@@ -600,7 +591,7 @@ fun CameraScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = if (state.kelvinManualEnabled) "${state.kelvinValue}K" else "AWB Auto",
+                                text = if (state.kelvinManualEnabled) "${state.kelvinValue}K" else "AWB Tự động",
                                 color = IosYellow,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -618,7 +609,7 @@ fun CameraScreen(
                         }
                     }
 
-                    // EV Slider (hidden by default; shown on EV tap or vertical focus drag)
+                    // EV Slider
                     androidx.compose.animation.AnimatedVisibility(
                         visible = showEvSlider,
                         enter = fadeIn(),
@@ -679,7 +670,7 @@ fun CameraScreen(
                         )
                     }
 
-                    // FLOATING ZOOM WHEEL AT BOTTOM-CENTER OF PREVIEW (Matches iPhone Screenshots #4 & #5!)
+                    // FLOATING ZOOM WHEEL AT BOTTOM-CENTER OF PREVIEW
                     ZoomWheelControl(
                         availableLenses = state.availableLenses,
                         activeLens = state.activeLens,
@@ -691,22 +682,15 @@ fun CameraScreen(
                         onContinuousZoomChange = onContinuousZoomChange,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = if (isVideo) 104.dp else 10.dp)
+                            .padding(bottom = if (isVideo) 108.dp else 10.dp)
                     )
 
-                    // BOTTOM-LEFT PREVIEW APERTURE SELECTOR (Physical f/1.4..f/2.0 + Bokeh f-stops)
-                    val apertureLift by animateDpAsState(
-                        targetValue = when {
-                            isVideo -> 104.dp
-                            showFilterStrip || showEvSlider || state.mode == CameraMode.PORTRAIT -> 98.dp
-                            else -> 10.dp
-                        },
-                        label = "ApertureCornerOffset"
-                    )
+                    // BOTTOM-LEFT PREVIEW APERTURE SELECTOR (Fixed cleanly in original bottom-left corner!)
+                    val apertureCornerBottom = if (isVideo) 108.dp else 10.dp
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .padding(start = 10.dp, bottom = apertureLift),
+                            .padding(start = 10.dp, bottom = apertureCornerBottom),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         androidx.compose.animation.AnimatedVisibility(
@@ -811,7 +795,7 @@ fun CameraScreen(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     showApertureMenu = !showApertureMenu
                                 }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -830,27 +814,32 @@ fun CameraScreen(
                         }
                     }
 
-                    // VIDEO MODE FLOATING SHUTTER ROW OVER BOTTOM OF VIDEO PREVIEW (Matches Screenshot #5!)
+                    // VIDEO MODE FLOATING ERGONOMIC ACTION BAR: [Ảnh / Pause] [Quay] [Menu + Lật cam]
                     if (isVideo) {
-                        IosShutterActionRow(
+                        ErgonomicActionRow(
                             isVideoMode = true,
                             isRecording = state.isRecording,
                             isRecordingPaused = state.isRecordingPaused,
                             isProcessing = false,
-                            showPauseOnLeft = state.isRecording,
+                            lastCaptured = state.lastCaptured,
+                            controlCardOpen = showControlCard,
+                            onOpenPreview = { state.lastCaptured?.let(onOpenPreview) },
+                            onTogglePauseResume = onToggleVideoPauseResume,
                             onShutter = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onShutter()
                             },
-                            onTogglePauseResume = onToggleVideoPauseResume,
                             onToggleControlCard = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 showControlCard = !showControlCard
                             },
-                            controlCardOpen = showControlCard,
+                            onToggleFrontBack = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleFrontBack()
+                            },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = 14.dp)
+                                .padding(bottom = 16.dp)
                         )
                     }
 
@@ -865,21 +854,24 @@ fun CameraScreen(
                     }
                 }
 
-                // NON-VIDEO SHUTTER ROW (Centered Shutter + 6-dot Menu button on right, matching Screenshots #1 & #4!)
+                // NON-VIDEO RAISED ERGONOMIC ACTION BAR: [Xem ảnh] [Chụp] [Menu + Lật cam]
                 if (!isVideo) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .height(bottomShutterReserve),
+                            .height(bottomActionReserve),
                         contentAlignment = Alignment.Center
                     ) {
-                        IosShutterActionRow(
+                        ErgonomicActionRow(
                             isVideoMode = false,
                             isRecording = false,
                             isRecordingPaused = false,
                             isProcessing = state.processingCount > 0,
-                            showPauseOnLeft = false,
+                            lastCaptured = state.lastCaptured,
+                            controlCardOpen = showControlCard,
+                            onOpenPreview = { state.lastCaptured?.let(onOpenPreview) },
+                            onTogglePauseResume = {},
                             onShutter = {
                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                 if (state.timerOption == TimerOption.OFF) {
@@ -887,12 +879,14 @@ fun CameraScreen(
                                 }
                                 onShutter()
                             },
-                            onTogglePauseResume = {},
                             onToggleControlCard = {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 showControlCard = !showControlCard
                             },
-                            controlCardOpen = showControlCard
+                            onToggleFrontBack = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleFrontBack()
+                            }
                         )
                     }
                 }
@@ -912,31 +906,23 @@ fun CameraScreen(
                 }
             }
 
-            // BOTTOM LIQUID-GLASS DOCK: [Circular Thumb] [Glass Mode Pill] [Circular Flip] (Matches Screenshots #1, #4, #5!)
-            Row(
+            // RAISED BOTTOM MODE PILL BAR (Centered cleanly with comfortable bottom margin)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(CleanBlack)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(bottom = 10.dp),
+                contentAlignment = Alignment.Center
             ) {
-                ThumbnailCircleButton(
-                    item = state.lastCaptured,
-                    onClick = { state.lastCaptured?.let(onOpenPreview) }
-                )
-
-                // Translucent Liquid-Glass Mode Selector Pill
                 Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 10.dp)
                         .clip(RoundedCornerShape(28.dp))
                         .background(Color(0x28FFFFFF))
                         .border(0.8.dp, GlassPillBorder, RoundedCornerShape(28.dp))
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                        .padding(horizontal = 5.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     CameraMode.entries.forEach { mode ->
@@ -954,7 +940,7 @@ fun CameraScreen(
                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectMode(mode)
                                 }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -968,25 +954,10 @@ fun CameraScreen(
                         }
                     }
                 }
-
-                IconButton(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleFrontBack()
-                    },
-                    enabled = !state.isRecording,
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF222226))
-                        .border(0.8.dp, GlassPillBorder, CircleShape)
-                ) {
-                    Icon(Icons.Default.Cameraswitch, contentDescription = "Đảo camera", tint = Color.White, modifier = Modifier.size(21.dp))
-                }
             }
         }
 
-        // iPHONE LIQUID-GLASS 6-DOT POPUP CONTROL CARD (Matches Screenshots #2 & #3!)
+        // VIETNAMESE LIQUID-GLASS 6-DOT CONTROL CARD
         androidx.compose.animation.AnimatedVisibility(
             visible = showControlCard,
             enter = slideInVertically { it / 2 } + fadeIn(),
@@ -1032,42 +1003,52 @@ fun CameraScreen(
 }
 
 @Composable
-private fun IosShutterActionRow(
+private fun ErgonomicActionRow(
     isVideoMode: Boolean,
     isRecording: Boolean,
     isRecordingPaused: Boolean,
     isProcessing: Boolean,
-    showPauseOnLeft: Boolean,
-    onShutter: () -> Unit,
-    onTogglePauseResume: () -> Unit,
-    onToggleControlCard: () -> Unit,
+    lastCaptured: CapturedMediaItem?,
     controlCardOpen: Boolean,
+    onOpenPreview: () -> Unit,
+    onTogglePauseResume: () -> Unit,
+    onShutter: () -> Unit,
+    onToggleControlCard: () -> Unit,
+    onToggleFrontBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (showPauseOnLeft) {
-            IconButton(
-                onClick = onTogglePauseResume,
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(GlassPillFill)
-                    .border(0.8.dp, GlassPillBorder, CircleShape)
-            ) {
-                Icon(
-                    if (isRecordingPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                    contentDescription = "Tạm dừng / Tiếp tục",
-                    tint = Color.White
+        // Left: Gallery Thumbnail (or Pause/Resume while recording)
+        Box(modifier = Modifier.align(Alignment.CenterStart)) {
+            if (isRecording) {
+                IconButton(
+                    onClick = onTogglePauseResume,
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(GlassPillFill)
+                        .border(0.8.dp, GlassPillBorder, CircleShape)
+                ) {
+                    Icon(
+                        if (isRecordingPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        contentDescription = "Tạm dừng / Tiếp tục",
+                        tint = Color.White
+                    )
+                }
+            } else {
+                ThumbnailCircleButton(
+                    item = lastCaptured,
+                    onClick = onOpenPreview
                 )
             }
         }
 
+        // Center: iOS Shutter Button
         IosShutterButton(
             isVideoMode = isVideoMode,
             isRecording = isRecording,
@@ -1075,27 +1056,44 @@ private fun IosShutterActionRow(
             onClick = onShutter
         )
 
-        // 6-dot Liquid Glass Menu button on the right of Shutter (like iPhone Screenshots #1, #4, #5!)
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(if (controlCardOpen) IosYellow.copy(alpha = 0.25f) else GlassPillFill)
-                .border(
-                    width = 0.8.dp,
-                    color = if (controlCardOpen) IosYellow else GlassPillBorder,
-                    shape = CircleShape
-                )
-                .clickable(onClick = onToggleControlCard),
-            contentAlignment = Alignment.Center
+        // Right: 6-dot Control Menu + Flip Camera (raised for easy one-hand reach)
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.Apps,
-                contentDescription = "Bảng điều khiển",
-                tint = if (controlCardOpen) IosYellow else Color.White,
-                modifier = Modifier.size(21.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(if (controlCardOpen) IosYellow.copy(alpha = 0.25f) else GlassPillFill)
+                    .border(
+                        width = 0.8.dp,
+                        color = if (controlCardOpen) IosYellow else GlassPillBorder,
+                        shape = CircleShape
+                    )
+                    .clickable(onClick = onToggleControlCard),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Apps,
+                    contentDescription = "Bảng điều khiển",
+                    tint = if (controlCardOpen) IosYellow else Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            IconButton(
+                onClick = onToggleFrontBack,
+                enabled = !isRecording,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(GlassPillFill)
+                    .border(0.8.dp, GlassPillBorder, CircleShape)
+            ) {
+                Icon(Icons.Default.Cameraswitch, contentDescription = "Đảo camera", tint = Color.White, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -1128,7 +1126,6 @@ private fun LiquidGlassControlCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Drag/close pill indicator
         Box(
             modifier = Modifier
                 .width(36.dp)
@@ -1139,33 +1136,31 @@ private fun LiquidGlassControlCard(
         )
 
         if (state.mode == CameraMode.VIDEO) {
-            // Video 3-button Liquid Glass Card (Screenshot #3: FLASH, EXPOSURE, FORMAT)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 GlassGridTile(
                     icon = if (state.flashMode == FlashMode.OFF) Icons.Default.FlashOff else Icons.Default.Highlight,
-                    label = "FLASH",
+                    label = "ĐÈN FLASH",
                     active = state.flashMode != FlashMode.OFF,
                     onClick = onCycleFlash
                 )
                 GlassGridTile(
                     icon = Icons.Default.Exposure,
-                    label = if (state.evIndex == 0) "EXPOSURE" else String.format("%+.1f EV", state.evIndex * state.evStep),
+                    label = if (state.evIndex == 0) "ĐỘ SÁNG" else String.format("%+.1f EV", state.evIndex * state.evStep),
                     active = showEvSlider || state.evIndex != 0,
                     onClick = onToggleEv
                 )
                 GlassGridTile(
                     icon = null,
                     badgeText = "${state.videoQuality.resBadge}\n${state.videoQuality.fpsBadge}",
-                    label = "FORMAT",
+                    label = "ĐỊNH DẠNG",
                     active = state.videoQuality.width >= 3840 || state.videoQuality.fps >= 60,
                     onClick = onOpenVideoSettings
                 )
             }
         } else {
-            // Photo / Khẩu độ / Portrait 3x3 Liquid Glass Card (Screenshot #2)
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     GlassGridTile(
@@ -1175,20 +1170,20 @@ private fun LiquidGlassControlCard(
                             FlashMode.ON -> Icons.Default.FlashOn
                             FlashMode.TORCH -> Icons.Default.Highlight
                         },
-                        label = "FLASH",
+                        label = "ĐÈN FLASH",
                         active = state.flashMode != FlashMode.OFF,
                         onClick = onCycleFlash
                     )
                     GlassGridTile(
                         icon = Icons.Default.AspectRatio,
                         badgeText = state.aspectRatio.label,
-                        label = "ASPECT",
+                        label = "TỈ LỆ",
                         active = state.aspectRatio.name != "RATIO_4_3",
                         onClick = onCycleAspectRatio
                     )
                     GlassGridTile(
                         icon = Icons.Default.Timer,
-                        label = if (state.timerOption == TimerOption.OFF) "TIMER" else state.timerOption.label,
+                        label = if (state.timerOption == TimerOption.OFF) "HẸN GIỜ" else state.timerOption.label,
                         active = state.timerOption != TimerOption.OFF,
                         onClick = onCycleTimer
                     )
@@ -1197,19 +1192,19 @@ private fun LiquidGlassControlCard(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     GlassGridTile(
                         icon = Icons.Default.Exposure,
-                        label = if (state.evIndex == 0) "EXPOSURE" else String.format("%+.1f", state.evIndex * state.evStep),
+                        label = if (state.evIndex == 0) "ĐỘ SÁNG" else String.format("%+.1f EV", state.evIndex * state.evStep),
                         active = showEvSlider || state.evIndex != 0,
                         onClick = onToggleEv
                     )
                     GlassGridTile(
                         icon = Icons.Default.FilterVintage,
-                        label = "FILTER",
+                        label = "BỘ LỌC",
                         active = showFilterStrip || state.colorParams.filterPreset != ColorFilterPreset.ORIGINAL,
                         onClick = onToggleFilter
                     )
                     GlassGridTile(
                         icon = Icons.Default.GridOn,
-                        label = "GRID",
+                        label = "LƯỚI 3x3",
                         active = state.showGrid,
                         onClick = onToggleGrid
                     )
@@ -1218,19 +1213,19 @@ private fun LiquidGlassControlCard(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     GlassGridTile(
                         icon = if (state.aeLocked && state.awbLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                        label = "AE/WB",
+                        label = "KHÓA SÁNG",
                         active = state.aeLocked && state.awbLocked,
                         onClick = onToggleAeWbLock
                     )
                     GlassGridTile(
                         icon = Icons.Default.WbSunny,
-                        label = if (state.kelvinManualEnabled) "${state.kelvinValue}K" else "KELVIN",
+                        label = if (state.kelvinManualEnabled) "${state.kelvinValue}K" else "NHIỆT MÀU",
                         active = showKelvinBar || state.kelvinManualEnabled,
                         onClick = onToggleKelvin
                     )
                     GlassGridTile(
                         icon = Icons.Default.Settings,
-                        label = "SETTINGS",
+                        label = "CÀI ĐẶT",
                         active = false,
                         onClick = onOpenSettings
                     )
@@ -1251,7 +1246,7 @@ private fun GlassGridTile(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
-            .width(84.dp)
+            .width(88.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp)
@@ -1292,7 +1287,7 @@ private fun GlassGridTile(
             color = if (active) IosYellow else Color.White.copy(alpha = 0.85f),
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
-            letterSpacing = 0.4.sp,
+            letterSpacing = 0.3.sp,
             maxLines = 1
         )
     }
@@ -1378,7 +1373,7 @@ private fun ThumbnailCircleButton(
         thumb?.let {
             Image(
                 bitmap = it.asImageBitmap(),
-                contentDescription = "Thư viện nhanh",
+                contentDescription = "Xem ảnh gần nhất",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
