@@ -804,7 +804,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                         mediaSaver.saveBitmapAsJpeg(baseBitmap, frame.metadata, suffix = "_ORIG")
                     } else null
 
-                    val mask = bokehEngine.segmentForeground(baseBitmap)
+                    val mask = bokehEngine.segmentForeground(baseBitmap, snapshot.focusPointNormalized)
                     originalSaved?.first?.let { maskCache.put(it.toString(), mask) }
 
                     bokehBitmap = lensBokehRenderer.applyLensBokeh(baseBitmap, mask, snapshot.bokehStrength)
@@ -862,7 +862,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application),
                     origBitmap
                 } else {
                     val key = origUri.toString()
-                    val mask = maskCache.get(key) ?: bokehEngine.segmentForeground(origBitmap).also {
+                    val mask = maskCache.get(key) ?: bokehEngine.segmentForeground(origBitmap, _uiState.value.focusPointNormalized).also {
                         maskCache.put(key, it)
                     }
                     lensBokehRenderer.applyLensBokeh(origBitmap, mask, newStrength)

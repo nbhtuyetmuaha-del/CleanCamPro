@@ -47,4 +47,51 @@ class SalientMaskRefinementTest {
         assertTrue("Disconnected background object should stay blurred: $disconnectedBox", disconnectedBox < 0.10f)
         assertTrue("Wall pixel should stay blurred: $wallPixel", wallPixel < 0.05f)
     }
+
+    @Test
+    fun depthFusion_keepsHandAtProductDepthSharpEvenWhenSaliencyIsZero() {
+        val w = 24
+        val h = 24
+        val saliency = FloatArray(w * h) { 0.0f }
+        val depth = FloatArray(w * h) { 0.22f } // Far background
+        val skinColor = (0xFF shl 24) or (210 shl 16) or (165 shl 8) or 140
+        val phoneColor = (0xFF shl 24) or (25 shl 16) or (25 shl 8) or 30
+        val bgColor = (0xFF shl 24) or (235 shl 16) or (235 shl 8) or 235
+        val pixels = IntArray(w * h) { bgColor }
+
+        // Black phone in center-right (high saliency 0.92, near depth 0.86)
+        for (y in 4..16) {
+            for (x in 11..18) {
+                saliency[y * w + x] = 0.92f
+                depth[y * w + x] = 0.86f
+                pixels[y * w + x] = phoneColor
+            }
+        }
+        // Hand holding bottom-left of phone: U2-Net completely missed it (saliency = 0.0),
+        // but MiDaS puts it on the same focal plane (depth = 0.83)
+        for (y in 12..22) {
+            for (x in 2..10) {
+                saliency[y * w + x] = 0.0f
+                depth[y * w + x] = 0.83f
+                pixels[y * w + x] = skinColor
+            }
+        }
+
+        val fused = SalientBokehEngine.fuseDepthAndSaliencyStockStyle(
+            saliency = saliency,
+            inverseDepth = depth,
+            argbPixels = pixels,
+            w = w,
+            h = h,
+            focusPointNormalized = 0.6f to 0.45f
+        )
+
+        val phoneCenter = fused[10 * w + 14]
+        val handCenter = fused[17 * w + 6]
+        val bgCorner = fused[2 * w + 2]
+
+        assertTrue("Phone should be sharp: $phoneCenter", phoneCenter > 0.90f)
+        assertTrue("Hand at focal plane must stay sharp even with 0 saliency: $handCenter", handCenter > 0.90f)
+        assertTrue("Distant background must stay blurred: $bgCorner", bgCorner < 0.05f)
+    }
 }

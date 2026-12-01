@@ -381,7 +381,7 @@ void main() {
     float fgRt = texture(uMask, vTexCoord + vec2(uTexelSize.x * 2.5, 0.0)).r;
     float smoothFg = clamp((fgCenter * 2.0 + fgUp + fgDn + fgLf + fgRt) / 6.0, 0.0, 1.0);
 
-    float alpha = smoothstep(0.32, 0.76, smoothFg);
+    float alpha = smoothstep(0.08, 0.92, smoothFg);
     fragColor = vec4(mix(bokehColor, sharpColor, alpha), 1.0);
 }
 """
